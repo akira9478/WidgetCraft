@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>WidgetCraft Sandbox</title>
+  <style>
+    html, body, #mount {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+    }
+    .sandbox-host {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .sandbox-error {
+      box-sizing: border-box;
+      padding: 12px;
+      width: 100%;
+      height: 100%;
+      overflow: auto;
+      background: rgba(248, 113, 113, 0.12);
+      color: #f87171;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="mount"></div>
+  <script src="js/sandbox-frame.js"></script>
+</body>
+</html>

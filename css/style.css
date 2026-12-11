@@ -971,12 +971,15 @@ body.edit-mode .widget-edit-overlay {
 }
 
 /* ==========================================================================
-   Custom Script Micro-Widget Host (Shadow DOM Container)
+   Custom Script Micro-Widget Host (Shadow DOM Container / MV3 Sandbox Iframe)
    ========================================================================== */
-.sandbox-host {
+.sandbox-host,
+.sandbox-iframe {
   width: 100%;
   height: 100%;
   display: block;
+  border: 0;
+  background: transparent;
 }
 
 .sandbox-error {

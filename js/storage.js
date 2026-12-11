@@ -50,46 +50,46 @@
     return def;
   }
 
+  function readWidgetStorageData(widgetId) {
+    try {
+      const raw = global.localStorage.getItem(WIDGET_STORE_PREFIX + widgetId);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeWidgetStorageData(widgetId, obj) {
+    try {
+      if (!obj || Object.keys(obj).length === 0) {
+        global.localStorage.removeItem(WIDGET_STORE_PREFIX + widgetId);
+      } else {
+        global.localStorage.setItem(WIDGET_STORE_PREFIX + widgetId, JSON.stringify(obj));
+      }
+    } catch (err) {
+      console.warn("[WidgetCraft] Widget storage write failed:", err);
+    }
+  }
+
   // Isolated per-widget storage API injected into custom micro-widgets
   function createWidgetStorage(widgetId) {
-    const key = WIDGET_STORE_PREFIX + widgetId;
-
-    function readAll() {
-      try {
-        const raw = global.localStorage.getItem(key);
-        return raw ? JSON.parse(raw) : {};
-      } catch {
-        return {};
-      }
-    }
-
-    function writeAll(obj) {
-      try {
-        global.localStorage.setItem(key, JSON.stringify(obj));
-      } catch (err) {
-        console.warn("[WidgetCraft] Widget storage write failed:", err);
-      }
-    }
-
     return {
       get(prop, defaultValue) {
-        const data = readAll();
+        const data = readWidgetStorageData(widgetId);
         return Object.prototype.hasOwnProperty.call(data, prop) ? data[prop] : defaultValue;
       },
       set(prop, value) {
-        const data = readAll();
+        const data = readWidgetStorageData(widgetId);
         data[prop] = value;
-        writeAll(data);
+        writeWidgetStorageData(widgetId, data);
       },
       remove(prop) {
-        const data = readAll();
+        const data = readWidgetStorageData(widgetId);
         delete data[prop];
-        writeAll(data);
+        writeWidgetStorageData(widgetId, data);
       },
       clear() {
-        try {
-          global.localStorage.removeItem(key);
-        } catch {}
+        removeWidgetStorage(widgetId);
       }
     };
   }
@@ -236,6 +236,8 @@
     loadProfile,
     saveProfile,
     resetProfile,
+    readWidgetStorageData,
+    writeWidgetStorageData,
     createWidgetStorage,
     removeWidgetStorage,
     validateProfileObject,
