@@ -56,6 +56,7 @@
 | **Unified Sandbox Engine** | `js/sandbox.js`, `sandbox.html`, `js/sandbox-frame.js` | Shadow DOM + MV3 Sandboxed Iframe + `postMessage` RPC | 以統一模板渲染所有內建開源微元件與使用者自訂微元件，注入 `(root, storage, host)` 並同步主題色票。 |
 | **Open-Source Presets & AI Prompt** | `js/defaults.js` | 統一 `custom-script` JSON 模板 | 內建 6 套官方開源微元件（歷史紀錄、時鐘、相簿輪播、計算機、便條紙、計時器）、常駐空白範本與 AI Prompt 產生器。 |
 | **Profile & Library Manager** | `js/storage.js`, `js/app.js` | `localStorage` + `Blob` + `FileReader` + Clipboard API | 管理微元件庫動態增刪、單一微元件 JSON 分享匯入、整站設定備份還原與右側抽屜介面。 |
+| **Web Hash Sharing (Optional)** | `js/web-share.js` | `CompressionStream` (`deflate-raw`) + Base64URL + Opaque Iframe | 僅在 `http:`/`https:` 網域（如 GitHub Pages 展示站）啟用；提供 `#wc-widget=...` 壓縮連結分享與無權限隔離預覽，對本機擴充套件與 `file://` 零影響。 |
 
 ---
 
@@ -107,6 +108,15 @@
    - **AI 製作 Prompt**：輸入需求與格數，複製規格 Prompt 請 AI 生成純 JSON 後直接貼上匯入。
 3. **外觀色系與背景圖**：點擊「外觀與背景」開啟右側抽屜，切換 5 套內建色系或填入／上傳自訂背景圖片，並調整遮罩與底面不透明度。
 4. **整站備份與還原**：點擊「網格與備份」可調整正方格尺寸與欄列設定，或一鍵匯出 `startpage-backup-YYYYMMDD.json` 完整備份並在另一台電腦還原。
+
+---
+
+## 線上展示與連結分享（GitHub Pages 選用）
+
+日常作為瀏覽器新分頁仍以**方式一（本機擴充套件）**為主；若你同時啟用 GitHub Pages 作為線上互動展示站與微元件樣板分享入口，獨立模組 `js/web-share.js` 會自動偵測 `http:` / `https:` 網頁環境並啟用以下能力（於本機擴充套件 `chrome-extension:` 與 `file://` 環境完全休眠，不影響原程式碼邏輯）：
+
+- **網址 Hash 壓縮分享（類 Vue SFC Playground）**：在展示頁開啟任一自訂微元件的「分享」抽屜時，會多出「複製分享連結」按鈕，利用瀏覽器原生 `deflate-raw` 壓縮與 Base64URL 編碼產生 `#wc-widget=v1z.<payload>` 網址（純前端運算、無後端伺服器，且 `#hash` 不會送到伺服器，不受 URL Query 長度限制）。
+- **無權限隔離預覽防 XSS**：開啟分享連結時，系統會滑出「分享預覽抽屜」，將連結內解碼的微元件放進無 `allow-same-origin` 的 `<iframe sandbox="allow-scripts">` 隔離沙盒試跑（無法讀取 `localStorage`、Cookie 或任何主頁權限），同時提供完整的 `JS` / `HTML` / `CSS` 原始碼檢視，確認無誤後才可一鍵下載 `.widget.json`、複製 JSON 或安裝至展示桌面。
 
 ---
 
