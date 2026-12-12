@@ -1518,6 +1518,7 @@ body.edit-mode .widget-edit-overlay {
 .form-group input[type="url"],
 .form-group input[type="number"],
 .form-group select,
+.form-textarea,
 .code-textarea {
   width: 100%;
   min-height: 38px;
@@ -1530,14 +1531,22 @@ body.edit-mode .widget-edit-overlay {
   outline-offset: -3px;
 }
 
+.form-textarea {
+  font-family: var(--font-body);
+  line-height: 1.55;
+  resize: vertical;
+}
+
 .form-group input:focus-visible,
 .form-group select:focus-visible,
+.form-textarea:focus-visible,
 .code-textarea:focus-visible {
   outline-color: var(--color-focus);
 }
 
 .form-group input:disabled,
 .form-group select:disabled,
+.form-textarea:disabled,
 .code-textarea:disabled {
   opacity: 0.55;
   cursor: not-allowed;

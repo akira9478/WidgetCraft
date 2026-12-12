@@ -232,10 +232,17 @@
 
         <!-- AI Prompt Generator Tab -->
         <div class="tab-panel" id="tab-ai-prompt">
-          <p class="panel-desc">輸入功能需求與格數後複製以下 Prompt 交給 ChatGPT、Claude 或 Gemini。Prompt 已改用免跳脫的四段區塊格式，直接整段複製 AI 回覆貼回「匯入微元件 JSON」即可安裝。</p>
+          <p class="panel-desc">填寫元件名稱、功能敘述與格數後，系統會即時組裝成免跳脫的四段格式 Prompt，直接複製交給 ChatGPT、Claude 或 Gemini 即可。</p>
           <div class="form-group">
-            <label for="ai-prompt-goal">描述你想製作的微元件功能</label>
-            <input type="text" id="ai-prompt-goal" placeholder="例如：台幣 / 美金 / 日圓即時換算器、每日喝水紀錄器、倒數日曆" />
+            <label for="ai-prompt-goal">元件名稱或主題</label>
+            <input type="text" id="ai-prompt-goal" placeholder="例如：每日喝水紀錄器、匯率換算器、倒數日曆" />
+          </div>
+          <div class="form-group">
+            <label for="ai-prompt-detail">功能敘述與細節（可分行條列）</label>
+            <textarea id="ai-prompt-detail" class="form-textarea" rows="4" placeholder="例如：
+1. 顯示今日已喝水量與目標（預設 2000 ml）與進度條
+2. 提供 +250 ml、+500 ml 與重設按鈕
+3. 可自訂每日目標並自動儲存於本機"></textarea>
           </div>
           <div class="form-row-2">
             <div class="form-group">

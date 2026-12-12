@@ -997,8 +997,9 @@ render();`
     return found ? JSON.parse(JSON.stringify(found.package)) : null;
   }
 
-  function buildAiWidgetPrompt(goalText, w, h) {
+  function buildAiWidgetPrompt(goalText, w, h, detailText) {
     const req = (goalText && goalText.trim()) || "一個實用的桌面微元件（例如：每日喝水紀錄器、倒數日曆或待辦清單）";
+    const detail = detailText && detailText.trim() ? `\n功能敘述與細節：\n${detailText.trim()}` : "";
     const safeW = Math.max(1, Math.min(20, parseInt(w, 10) || 3));
     const safeH = Math.max(1, Math.min(12, parseInt(h, 10) || 4));
     const fence = "```";
@@ -1006,7 +1007,7 @@ render();`
     return `請幫我為「WidgetCraft」桌面起始頁製作一個自訂微元件。
 
 【需求】
-功能：${req}
+主題：${req}${detail}
 建議格數：${safeW} × ${safeH}（每格為正方形）
 
 【輸出格式（重要：請拆成以下 4 個程式碼區塊，不要把 HTML/CSS/JS 塞進單一 JSON 字串裡，以避免跳脫字元錯誤）】

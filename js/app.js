@@ -405,9 +405,11 @@
 
   function refreshAiPromptOutput() {
     const goal = document.getElementById("ai-prompt-goal").value;
+    const detailEl = document.getElementById("ai-prompt-detail");
+    const detail = detailEl ? detailEl.value : "";
     const w = document.getElementById("ai-prompt-w").value;
     const h = document.getElementById("ai-prompt-h").value;
-    document.getElementById("ai-prompt-output").value = WC.defaults.buildAiWidgetPrompt(goal, w, h);
+    document.getElementById("ai-prompt-output").value = WC.defaults.buildAiWidgetPrompt(goal, w, h, detail);
   }
 
   function switchAddTab(tabId) {
@@ -929,8 +931,9 @@
     });
 
     // AI Prompt live generator & copy
-    ["ai-prompt-goal", "ai-prompt-w", "ai-prompt-h"].forEach((id) => {
-      document.getElementById(id).addEventListener("input", refreshAiPromptOutput);
+    ["ai-prompt-goal", "ai-prompt-detail", "ai-prompt-w", "ai-prompt-h"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("input", refreshAiPromptOutput);
     });
 
     document.getElementById("btn-copy-ai-prompt").addEventListener("click", async () => {
