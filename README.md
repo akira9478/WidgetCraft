@@ -116,7 +116,10 @@
 日常作為瀏覽器新分頁仍以**方式一（本機擴充套件）**為主；若你同時啟用 GitHub Pages 作為線上互動展示站與微元件樣板分享入口，獨立模組 `js/web-share.js` 會自動偵測 `http:` / `https:` 網頁環境並啟用以下能力（於本機擴充套件 `chrome-extension:` 與 `file://` 環境完全休眠，不影響原程式碼邏輯）：
 
 - **網址 Hash 壓縮分享（類 Vue SFC Playground）**：在展示頁開啟任一自訂微元件的「分享」抽屜時，會多出「複製分享連結」按鈕，利用瀏覽器原生 `deflate-raw` 壓縮與 Base64URL 編碼產生 `#wc-widget=v1z.<payload>` 網址（純前端運算、無後端伺服器，且 `#hash` 不會送到伺服器，不受 URL Query 長度限制）。
-- **無權限隔離預覽防 XSS**：開啟分享連結時，系統會滑出「分享預覽抽屜」，將連結內解碼的微元件放進無 `allow-same-origin` 的 `<iframe sandbox="allow-scripts">` 隔離沙盒試跑（無法讀取 `localStorage`、Cookie 或任何主頁權限），同時提供完整的 `JS` / `HTML` / `CSS` 原始碼檢視，確認無誤後才可一鍵下載 `.widget.json`、複製 JSON 或安裝至展示桌面。
+- **多層防 XSS 與外洩隔離（不影響即時展示）**：
+  - **無外網孤島預覽**：開啟分享連結會立即於無 `allow-same-origin` 的 `<iframe sandbox="allow-scripts">` 顯示預覽，並內嵌嚴格 CSP（`connect-src 'none'`、`img-src data: blob:`、`form-action 'none'`），阻斷所有對外連線、表單提交與主頁資料讀取。
+  - **展示桌面全面隔離**：在 `http:` / `https:` 展示環境下，即使點選「安裝到此展示桌面」，所有微元件仍會強制在無 `allow-same-origin` 的隔離沙盒與 `connect-src 'none'` CSP 中執行，完全不會暴露同網域 `*.github.io` 的 `localStorage` 或主頁 DOM。
+  - **靜態風險掃描與原始碼檢視**：預覽抽屜會自動掃描外連 API、密碼表單、Cookie/`localStorage` 存取與混淆語法並顯示風險提醒，同時附上完整的 `JS` / `HTML` / `CSS` 原始碼供核對後再下載 `.widget.json` 或複製 JSON。
 
 ---
 
