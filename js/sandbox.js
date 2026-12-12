@@ -15,16 +15,25 @@
     "--color-paper",
     "--color-paper-2",
     "--color-paper-3",
+    "--color-paper-hover",
     "--color-ink",
     "--color-ink-2",
     "--color-muted",
+    "--color-muted-2",
     "--color-rule",
     "--color-rule-2",
     "--color-accent",
+    "--color-accent-hover",
     "--color-accent-ink",
     "--color-accent-2",
+    "--color-accent-2-ink",
     "--color-focus",
-    "--color-error"
+    "--color-error",
+    "--color-error-ink",
+    "--color-success",
+    "--surface-alpha",
+    "--font-body",
+    "--font-outlier"
   ];
 
   function canUseDirectEval() {
@@ -118,6 +127,14 @@
     };
   }
 
+  function getActiveColorScheme() {
+    if (typeof global.getComputedStyle !== "function" || typeof document === "undefined") {
+      return "dark";
+    }
+    const scheme = global.getComputedStyle(document.documentElement).colorScheme || "dark";
+    return scheme.includes("light") && !scheme.includes("dark") ? "light" : "dark";
+  }
+
   function collectThemeTokens() {
     const out = {};
     if (typeof global.getComputedStyle !== "function" || typeof document === "undefined") {
@@ -142,10 +159,14 @@
   function syncThemeTokens() {
     pruneDisconnectedFrames();
     const tokens = collectThemeTokens();
+    const colorScheme = getActiveColorScheme();
     activeFrames.forEach((entry) => {
+      if (entry.iframe) {
+        entry.iframe.style.colorScheme = colorScheme;
+      }
       if (entry.iframe && entry.iframe.contentWindow) {
         try {
-          entry.iframe.contentWindow.postMessage({ type: "wc-tokens", tokens }, "*");
+          entry.iframe.contentWindow.postMessage({ type: "wc-tokens", tokens, colorScheme }, "*");
         } catch {}
       }
     });
@@ -485,9 +506,12 @@
     pruneDisconnectedFrames();
 
     const token = WC.storage.generateId("sbx");
+    const colorScheme = getActiveColorScheme();
     const iframe = document.createElement("iframe");
     iframe.className = "sandbox-iframe";
-    iframe.src = "sandbox.html";
+    iframe.style.colorScheme = colorScheme;
+    iframe.setAttribute("allowtransparency", "true");
+    iframe.src = "sandbox.html?scheme=" + encodeURIComponent(colorScheme);
     iframe.setAttribute("title", (pkg.meta && pkg.meta.name) || "Micro-Widget Sandbox");
 
     const entry = {
@@ -503,6 +527,8 @@
         const initialStorage = entry.previewMode
           ? {}
           : WC.storage.readWidgetStorageData(widgetId);
+        const liveScheme = getActiveColorScheme();
+        iframe.style.colorScheme = liveScheme;
         iframe.contentWindow.postMessage(
           {
             type: "wc-mount",
@@ -510,6 +536,7 @@
             pkg,
             initialStorage,
             tokens: collectThemeTokens(),
+            colorScheme: liveScheme,
             suppressInlineError: typeof opts.onError === "function"
           },
           "*"
@@ -540,7 +567,7 @@
     const shadow = hostEl.attachShadow({ mode: "open" });
 
     const styleEl = document.createElement("style");
-    styleEl.textContent = `:host { display: block; width: 100%; height: 100%; overflow: hidden; }\n` + (pkg.css || "");
+    styleEl.textContent = `:host { display: block; width: 100%; height: 100%; overflow: hidden; background: transparent; color: var(--color-ink); }\n` + (pkg.css || "");
     shadow.appendChild(styleEl);
 
     const wrapper = document.createElement("div");

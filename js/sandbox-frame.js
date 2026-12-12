@@ -10,9 +10,20 @@
   const pendingCalls = new Map();
   const historyListeners = new Set();
 
-  function applyTokens(tokens) {
-    if (!tokens || typeof tokens !== "object") return;
+  // Sync initial color-scheme immediately from URL query to prevent any white iframe flash in Chromium
+  try {
+    const initialScheme = new URLSearchParams(window.location.search).get("scheme");
+    if (initialScheme === "light" || initialScheme === "dark") {
+      document.documentElement.style.colorScheme = initialScheme;
+    }
+  } catch {}
+
+  function applyTokens(tokens, colorScheme) {
     const rootStyle = document.documentElement.style;
+    if (colorScheme === "light" || colorScheme === "dark") {
+      rootStyle.colorScheme = colorScheme;
+    }
+    if (!tokens || typeof tokens !== "object") return;
     Object.keys(tokens).forEach((prop) => {
       if (prop.startsWith("--") && typeof tokens[prop] === "string") {
         rootStyle.setProperty(prop, tokens[prop]);
@@ -88,7 +99,7 @@
   function mountWidget(msg) {
     activeToken = msg.token;
     historyListeners.clear();
-    applyTokens(msg.tokens);
+    applyTokens(msg.tokens, msg.colorScheme);
 
     const pkg = msg.pkg || {};
     const suppressInlineError = Boolean(msg.suppressInlineError);
@@ -102,7 +113,7 @@
 
     const styleEl = document.createElement("style");
     styleEl.textContent =
-      `:host { display: block; width: 100%; height: 100%; overflow: hidden; }\n` +
+      `:host { display: block; width: 100%; height: 100%; overflow: hidden; background: transparent; color: var(--color-ink); }\n` +
       (pkg.css || "");
     shadow.appendChild(styleEl);
 
@@ -144,7 +155,7 @@
     if (msg.type === "wc-mount") {
       mountWidget(msg);
     } else if (msg.type === "wc-tokens") {
-      applyTokens(msg.tokens);
+      applyTokens(msg.tokens, msg.colorScheme);
     } else if (msg.type === "wc-history-updated") {
       historyListeners.forEach((cb) => {
         try {

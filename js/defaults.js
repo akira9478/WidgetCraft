@@ -294,15 +294,17 @@ refresh();`
   <div class="time" id="time">--:--<span class="sec">:--</span></div>
   <div class="date" id="date">----</div>
 </div>`,
-        css: `:host { display: block; width: 100%; height: 100%; font-family: "Switzer", ui-sans-serif, system-ui, sans-serif; }
+        css: `:host { display: block; width: 100%; height: 100%; background: transparent; color: var(--color-ink); font-family: var(--font-body, system-ui, sans-serif); }
 * { box-sizing: border-box; }
 .clock {
   height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 10px 12px;
-  color: var(--color-ink, #ecebe8);
+  padding: 8px 12px;
+  gap: 4px;
+  background: transparent;
+  color: var(--color-ink);
 }
 .head {
   display: flex;
@@ -311,36 +313,36 @@ refresh();`
   gap: 8px;
 }
 .zone {
-  font-family: "Geist Mono", ui-monospace, monospace;
+  font-family: var(--font-outlier, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
-  color: var(--color-accent-2, #84b6f4);
+  color: var(--color-accent-2);
 }
 .fmt-btn {
   min-height: 24px;
   padding: 0 8px;
-  border: 1px solid var(--color-rule, #3a3936);
-  background: var(--color-paper-3, #111110);
-  color: var(--color-ink-2, #d4d2cc);
-  font-family: "Geist Mono", ui-monospace, monospace;
+  border: 1px solid var(--color-rule);
+  background: var(--color-paper-3);
+  color: var(--color-ink-2);
+  font-family: var(--font-outlier, ui-monospace, monospace);
   font-size: 11px;
   cursor: pointer;
 }
-.fmt-btn:hover { border-color: var(--color-accent, #eb8a44); color: var(--color-ink, #ecebe8); }
+.fmt-btn:hover { border-color: var(--color-accent); color: var(--color-ink); background: var(--color-paper-hover); }
 .time {
-  font-family: "Geist Mono", ui-monospace, monospace;
+  font-family: var(--font-outlier, ui-monospace, monospace);
   font-variant-numeric: tabular-nums;
-  font-size: clamp(22px, 2.2vw, 34px);
+  font-size: clamp(20px, 2vw, 30px);
   line-height: 1;
   letter-spacing: -0.03em;
 }
-.sec { font-size: 0.56em; color: var(--color-accent, #eb8a44); margin-left: 2px; }
-.ampm { font-size: 0.42em; color: var(--color-muted, #9b9994); margin-left: 4px; }
+.sec { font-size: 0.56em; color: var(--color-accent); margin-left: 2px; }
+.ampm { font-size: 0.42em; color: var(--color-muted); margin-left: 4px; }
 .date {
   font-size: 12px;
-  color: var(--color-ink-2, #d4d2cc);
-  border-top: 1px solid var(--color-rule-2, #262523);
-  padding-top: 6px;
+  color: var(--color-ink-2);
+  border-top: 1px solid var(--color-rule-2);
+  padding-top: 5px;
 }`,
         js: `const timeEl = root.getElementById('time');
 const dateEl = root.getElementById('date');
@@ -885,7 +887,7 @@ pad.addEventListener('input', () => {
         meta: {
           name: "專注計時器",
           author: "WidgetCraft",
-          version: "2.0",
+          version: "2.1",
           defaultSize: { w: 4, h: 2 }
         },
         html: `<div class="pomo">
@@ -902,28 +904,32 @@ pad.addEventListener('input', () => {
     </div>
   </div>
 </div>`,
-        css: `:host { display: block; width: 100%; height: 100%; font-family: "Switzer", ui-sans-serif, system-ui, sans-serif; }
+        css: `:host { display: block; width: 100%; height: 100%; background: transparent; color: var(--color-ink); font-family: var(--font-body, system-ui, sans-serif); }
 * { box-sizing: border-box; }
 .pomo {
   height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 10px 12px;
-  color: var(--color-ink, #ecebe8);
+  padding: 8px 12px;
+  gap: 6px;
+  background: transparent;
+  color: var(--color-ink);
 }
-.top { display: flex; justify-content: space-between; font-size: 12px; color: var(--color-muted, #9b9994); }
-.done { font-family: "Geist Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--color-accent-2, #84b6f4); }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.timer { font-family: "Geist Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 28px; line-height: 1; }
-.actions { display: flex; gap: 6px; }
+.top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--color-muted); }
+.done { font-family: var(--font-outlier, ui-monospace, monospace); font-variant-numeric: tabular-nums; color: var(--color-accent-2); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 0; }
+.timer { font-family: var(--font-outlier, ui-monospace, monospace); font-variant-numeric: tabular-nums; font-size: clamp(20px, 2vw, 26px); line-height: 1; }
+.actions { display: flex; gap: 6px; flex-shrink: 0; }
 button {
-  min-height: 30px; padding: 0 10px;
-  border: 1px solid var(--color-rule, #3a3936);
-  background: var(--color-paper-3, #111110); color: var(--color-ink, #ecebe8);
+  min-height: 28px; padding: 0 10px;
+  border: 1px solid var(--color-rule);
+  background: var(--color-paper-3); color: var(--color-ink);
   font-size: 12px; font-weight: 500; cursor: pointer;
 }
-button.primary { background: var(--color-accent, #eb8a44); border-color: var(--color-accent, #eb8a44); color: var(--color-accent-ink, #17120e); }`,
+button:hover { border-color: var(--color-muted); background: var(--color-paper-hover); }
+button.primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); }
+button.primary:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }`,
         js: `const timerEl = root.getElementById('timer');
 const modeEl = root.getElementById('mode');
 const doneEl = root.getElementById('done');
@@ -1046,10 +1052,18 @@ ${fence}
    - 禁止 window.alert / window.prompt / window.confirm（請直接在元件內做輸入框與按鈕）。
    - 除非需求明確要求連線，否則請做純離線可運作的功能，不要對無 CORS 的網站呼叫 fetch。
    - 若使用 setInterval，回呼第一行必須檢查：if (!root.host || !root.host.isConnected) { clearInterval(timer); return; }。
-3. 樣式建議：
-   - 外層容器已由主頁加上標題列與細框，內部請填滿 100% 寬高且不要加陰影。
-   - 顏色請優先使用主頁 CSS 變數（附 fallback）以自動適配 5 套色系：
-     var(--color-paper-3, #111110)、var(--color-paper-2, #1c1b19)、var(--color-ink, #ecebe8)、var(--color-ink-2, #d4d2cc)、var(--color-muted, #9b9994)、var(--color-rule, #3a3936)、var(--color-accent, #eb8a44)、var(--color-accent-ink, #17120e)、var(--color-accent-2, #84b6f4)。
+3. 【背景底色與深淺主題適配規範（非常重要）】
+   - 你的元件位於一張已由主頁套用色系底色（或半透明自訂桌布）的卡片內，且主頁隨時會在**深色與淺色 5 套色系**以及**自訂背景圖**間切換。
+   - 最外層 :host 與主容器必須設為 background: transparent; color: var(--color-ink);，讓主頁卡片底色與背景圖自然透出。**嚴禁寫死白色（#fff / white）或純黑（#000 / black）底色與固定深淺文字色**，否則切換深淺色系會看不清楚或顯得突兀。
+   - 所有內部區塊、輸入框、按鍵、懸停狀態與文字顏色，一律使用主頁自動同步注入的語意化 CSS 變數：
+     · 內凹區／輸入框／按鍵底：var(--color-paper-3)
+     · 次級浮起區塊底：var(--color-paper-2)
+     · 滑鼠懸停底色：var(--color-paper-hover)
+     · 主／次／淡文字：var(--color-ink)、var(--color-ink-2)、var(--color-muted)
+     · 細邊框線：var(--color-rule)、var(--color-rule-2)
+     · 主強調按鈕底與配對高對比字色：var(--color-accent) 搭配 var(--color-accent-ink)
+     · 次強調色：var(--color-accent-2)；錯誤色：var(--color-error)
+   - 外層主頁已提供 36px 標題列，元件內部請妥善使用 flex / overflow-y: auto 或 clamp() 字級，確保在 ${safeW} × ${safeH} 格數內不裁切底部按鈕，且不加多餘陰影。
 
 【正確輸出最小範例】
 ${fence}meta
@@ -1059,9 +1073,10 @@ ${fence}html
 <div class="box"><strong id="n">0</strong><button type="button" id="add">+1</button></div>
 ${fence}
 ${fence}css
-:host{display:block;width:100%;height:100%;font-family:system-ui,sans-serif;}
-.box{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--color-ink,#ecebe8);}
-button{min-height:32px;padding:0 14px;border:1px solid var(--color-accent,#eb8a44);background:var(--color-accent,#eb8a44);color:var(--color-accent-ink,#17120e);cursor:pointer;}
+:host{display:block;width:100%;height:100%;background:transparent;color:var(--color-ink);font-family:var(--font-body,system-ui,sans-serif);}
+.box{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:8px;background:transparent;color:var(--color-ink);}
+strong{font-family:var(--font-outlier,ui-monospace,monospace);font-size:clamp(20px,2vw,28px);}
+button{min-height:30px;padding:0 14px;border:1px solid var(--color-accent);background:var(--color-accent);color:var(--color-accent-ink);cursor:pointer;}
 ${fence}
 ${fence}js
 const nEl = root.getElementById('n');

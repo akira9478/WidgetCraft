@@ -68,9 +68,19 @@
         const fitCols = Math.max(8, Math.floor((availW + gap) / (cellSize + gap)));
         cols = Math.max(fitCols, maxRight);
       } else {
-        // Auto-fit by chosen column count: 1:1 square fills viewport width
+        // Auto-fit by chosen column count: keep 1:1 squares and fit full default viewport height without clipping
         cols = [12, 16, 20].includes(Number(settings.cols)) ? Number(settings.cols) : 16;
-        cellSize = Math.max(44, Math.floor((availW - (cols - 1) * gap) / cols));
+        const maxCellW = Math.floor((availW - (cols - 1) * gap) / cols);
+        if (cols >= 16) {
+          const targetRows =
+            typeof settings.rowsMode === "number" && settings.rowsMode >= 6
+              ? Math.max(settings.rowsMode, maxBottom)
+              : Math.max(8, maxBottom);
+          const maxCellH = Math.floor((availH - (targetRows - 1) * gap) / targetRows);
+          cellSize = Math.max(44, Math.min(maxCellW, maxCellH));
+        } else {
+          cellSize = Math.max(44, maxCellW);
+        }
       }
 
       const fitRows = Math.max(4, Math.floor((availH + gap) / (cellSize + gap)));

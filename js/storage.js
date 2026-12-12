@@ -86,19 +86,25 @@
     };
     const libId = map[copy.type];
     if (!libId) {
-      // Upgrade unmodified v2.0 WidgetCraft album (which used window.prompt) to v2.1 inline manager
+      // Upgrade unmodified v2.0 WidgetCraft album / pomodoro to v2.1
       if (
         copy.type === "custom-script" &&
         copy.package &&
         copy.package.meta &&
         copy.package.meta.author === "WidgetCraft" &&
-        copy.package.meta.name === "相簿造景輪播" &&
         copy.package.meta.version === "2.0"
       ) {
-        const freshAlbum = WC.defaults.getDefaultPackageById("lib-album");
-        if (freshAlbum) {
-          freshAlbum.meta.defaultSize = { w: copy.w, h: copy.h };
-          copy.package = freshAlbum;
+        const upgradeMap = {
+          "相簿造景輪播": "lib-album",
+          "專注計時器": "lib-pomodoro"
+        };
+        const targetLibId = upgradeMap[copy.package.meta.name];
+        if (targetLibId) {
+          const freshPkg = WC.defaults.getDefaultPackageById(targetLibId);
+          if (freshPkg) {
+            freshPkg.meta.defaultSize = { w: copy.w, h: copy.h };
+            copy.package = freshPkg;
+          }
         }
       }
       return copy;
