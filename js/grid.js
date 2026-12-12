@@ -443,13 +443,20 @@
       return overlay;
     }
 
-    function renderEmptyState() {
+    function renderEmptyState(profile) {
       const box = document.createElement("div");
       box.className = "grid-empty-state";
-      box.innerHTML = `
-        <h2>桌面尚未放置元件</h2>
-        <p>你可以新增內建方塊（搜尋列、時鐘、相簿、書籤捷徑）或沙盒自訂微元件，並自由擺放在網格任意座標。</p>
-      `;
+
+      const pages = profile && Array.isArray(profile.pages) ? profile.pages : [];
+      const activePage = pages.find((p) => p.id === profile.activePageId) || pages[0];
+      const pageLabel = activePage && activePage.name ? `「${activePage.name}」` : "此分頁";
+
+      const h2 = document.createElement("h2");
+      h2.textContent = `${pageLabel}尚未放置元件`;
+
+      const desc = document.createElement("p");
+      desc.textContent = "你可以新增搜尋列、固定捷徑，或從內建與自訂微元件庫自由擺放在此分頁的網格座標。";
+
       const actions = document.createElement("div");
       actions.className = "empty-state-actions";
 
@@ -461,16 +468,29 @@
         if (callbacks.onOpenAdd) callbacks.onOpenAdd();
       });
 
-      const btnReset = document.createElement("button");
-      btnReset.type = "button";
-      btnReset.className = "btn btn-secondary";
-      btnReset.textContent = "恢復預設版面";
-      btnReset.addEventListener("click", () => {
-        if (callbacks.onResetDefault) callbacks.onResetDefault();
+      const btnFill = document.createElement("button");
+      btnFill.type = "button";
+      btnFill.className = "btn btn-secondary";
+      btnFill.textContent = "填入示範元件至此頁";
+      btnFill.title = "僅在此空白分頁填入示範元件，保留所有外觀樣式與其他分頁";
+      btnFill.addEventListener("click", () => {
+        if (callbacks.onFillCurrentPageDefault) callbacks.onFillCurrentPageDefault();
       });
 
-      actions.append(btnAdd, btnReset);
-      box.appendChild(actions);
+      actions.append(btnAdd, btnFill);
+
+      if (pages.length > 1) {
+        const btnDelPage = document.createElement("button");
+        btnDelPage.type = "button";
+        btnDelPage.className = "btn btn-danger-ghost";
+        btnDelPage.textContent = "刪除此空白分頁";
+        btnDelPage.addEventListener("click", () => {
+          if (callbacks.onDeleteCurrentPage) callbacks.onDeleteCurrentPage();
+        });
+        actions.appendChild(btnDelPage);
+      }
+
+      box.append(h2, desc, actions);
       gridEl.appendChild(box);
     }
 
@@ -480,7 +500,7 @@
       gridEl.innerHTML = "";
 
       if (!profile.widgets || profile.widgets.length === 0) {
-        renderEmptyState();
+        renderEmptyState(profile);
         return;
       }
 

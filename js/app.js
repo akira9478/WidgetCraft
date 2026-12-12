@@ -190,6 +190,38 @@
     showToast(`已移至分頁「${res.targetPage.name}」`, "success");
   }
 
+  function handleFillCurrentPageWithDefaults() {
+    const activePage = WC.storage.getActivePage(profile);
+    if (!activePage) return;
+    const sample = WC.defaults.createDefaultProfile();
+    const dims = gridEngine.getDimensions();
+    const cols = dims.cols || (profile.settings && profile.settings.cols) || 16;
+    const rows = dims.rows || 10;
+    const cloned = [];
+
+    (sample.widgets || []).forEach((w) => {
+      const copy = JSON.parse(JSON.stringify(w));
+      copy.id = WC.storage.generateId("w");
+      copy.w = Math.max(1, Math.min(cols, copy.w || 1));
+      copy.h = Math.max(1, Math.min(12, copy.h || 1));
+      copy.x = Math.min(Math.max(1, copy.x || 1), cols - copy.w + 1);
+      copy.y = Math.max(1, copy.y || 1);
+      if (!WC.storage.isPlacementValid(cloned, copy, cols, null)) {
+        const slot = WC.storage.findFreeSlot(cloned, copy.w, copy.h, cols, rows);
+        copy.x = slot.x;
+        copy.y = slot.y;
+      }
+      cloned.push(copy);
+    });
+
+    activePage.widgets = cloned;
+    profile.widgets = activePage.widgets;
+    selectedWidgetId = null;
+    gridEngine.setSelectedId(null);
+    persistAndRender();
+    showToast(`已於「${activePage.name}」填入示範元件（保留所有樣式與其他分頁）`, "success");
+  }
+
   // ---------- Core State Operations ----------
   function persistAndRender() {
     WC.storage.saveProfile(profile);
@@ -1473,7 +1505,7 @@
     });
 
     document.getElementById("btn-reset-default").addEventListener("click", () => {
-      if (!global.confirm("確定要清除目前的本地設定並重設為預設桌面版面嗎？")) return;
+      if (!global.confirm("確定要清除所有分頁、元件、微元件資料與外觀樣式，並重設為初始預設版面嗎？")) return;
       profile = WC.storage.resetProfile();
       selectedWidgetId = null;
       renderPageTabs();
@@ -1533,13 +1565,8 @@
           document.getElementById("import-widget-feedback").className = "validation-box hidden";
           openModal("modal-add");
         },
-        onResetDefault: () => {
-          profile = WC.storage.resetProfile();
-          selectedWidgetId = null;
-          renderPageTabs();
-          gridEngine.render(profile);
-          syncSelectedToolbar();
-        },
+        onFillCurrentPageDefault: handleFillCurrentPageWithDefaults,
+        onDeleteCurrentPage: handleDeleteActivePage,
         onSilentSave: () => WC.storage.saveProfile(profile)
       }
     });
