@@ -1,5 +1,8 @@
 /* ==========================================================================
-   WidgetCraft — Default Presets, Built-in Scenic SVGs & Custom Micro-Widgets
+   WidgetCraft — Default Freeform Layout, Open-Source Micro-Widgets & AI Prompt
+   Built-in widgets: ONLY search & shortcut.
+   Everything else (history, clock, album, calculator, notes, pomodoro) is
+   an open-source Shadow DOM custom-script micro-widget.
    ========================================================================== */
 
 (function (global) {
@@ -9,166 +12,662 @@
     return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg.trim());
   }
 
-  // Built-in scenic album art (zero external network dependency, instant render)
+  // Built-in Rim flat orthographic telemetry plates (zero external network dependency)
   const DEFAULT_ALBUM_SLIDES = [
     {
-      title: "靜謐極光湖畔 · Aurora Lake",
+      title: "極地測繪格網 69.40°N 134.19°W",
       url: svgDataUri(`
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540">
-          <defs>
-            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#071126"/>
-              <stop offset="55%" stop-color="#112b4f"/>
-              <stop offset="100%" stop-color="#1e496e"/>
-            </linearGradient>
-            <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="0.4">
-              <stop offset="0%" stop-color="#22d3ee" stop-opacity="0"/>
-              <stop offset="35%" stop-color="#34d399" stop-opacity="0.72"/>
-              <stop offset="68%" stop-color="#60a5fa" stop-opacity="0.65"/>
-              <stop offset="100%" stop-color="#a78bfa" stop-opacity="0"/>
-            </linearGradient>
-            <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#102744"/>
-              <stop offset="100%" stop-color="#060d1c"/>
-            </linearGradient>
-          </defs>
-          <rect width="800" height="540" fill="url(#sky)"/>
-          <circle cx="130" cy="70" r="1.5" fill="#fff" opacity="0.8"/>
-          <circle cx="290" cy="50" r="1.2" fill="#fff" opacity="0.7"/>
-          <circle cx="520" cy="65" r="1.8" fill="#fff" opacity="0.9"/>
-          <circle cx="670" cy="90" r="1.4" fill="#fff" opacity="0.7"/>
-          <circle cx="410" cy="40" r="1.2" fill="#fff" opacity="0.6"/>
-          <path d="M0 190 Q210 60 410 150 T800 110 L800 220 Q590 250 390 190 T0 250 Z" fill="url(#aurora)"/>
-          <path d="M0 340 L120 230 L250 310 L390 205 L540 315 L680 225 L800 320 L800 365 L0 365 Z" fill="#0c1b33"/>
-          <path d="M0 365 L190 285 L350 345 L510 270 L670 335 L800 295 L800 385 L0 385 Z" fill="#081326"/>
-          <rect y="365" width="800" height="175" fill="url(#water)"/>
-          <ellipse cx="410" cy="415" rx="230" ry="18" fill="#34d399" opacity="0.16"/>
-          <ellipse cx="420" cy="455" rx="150" ry="10" fill="#60a5fa" opacity="0.14"/>
+          <rect width="800" height="540" fill="#121417"/>
+          <g stroke="#2c333c" stroke-width="1">
+            <line x1="100" y1="0" x2="100" y2="540"/>
+            <line x1="200" y1="0" x2="200" y2="540"/>
+            <line x1="300" y1="0" x2="300" y2="540"/>
+            <line x1="400" y1="0" x2="400" y2="540"/>
+            <line x1="500" y1="0" x2="500" y2="540"/>
+            <line x1="600" y1="0" x2="600" y2="540"/>
+            <line x1="700" y1="0" x2="700" y2="540"/>
+            <line x1="0" y1="135" x2="800" y2="135"/>
+            <line x1="0" y1="270" x2="800" y2="270"/>
+            <line x1="0" y1="405" x2="800" y2="405"/>
+          </g>
+          <rect x="200" y="135" width="300" height="270" fill="#18222e" stroke="#6aa6d8" stroke-width="1.5"/>
+          <line x1="350" y1="105" x2="350" y2="435" stroke="#e58644" stroke-width="1"/>
+          <line x1="170" y1="270" x2="530" y2="270" stroke="#e58644" stroke-width="1"/>
+          <rect x="344" y="264" width="12" height="12" fill="#e58644"/>
+          <text x="56" y="74" fill="#e8e6e1" font-family="ui-monospace, monospace" font-size="22">SECTOR N-04</text>
+          <text x="56" y="104" fill="#9499a1" font-family="ui-monospace, monospace" font-size="14">69.4012 N  134.1937 W  ORTHO 1:50000</text>
         </svg>
       `)
     },
     {
-      title: "落日沙丘 · Amber Dunes",
+      title: "赤道基準板 25.03°N 121.56°E",
       url: svgDataUri(`
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540">
-          <defs>
-            <linearGradient id="s2" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#1e1b4b"/>
-              <stop offset="45%" stop-color="#9a3412"/>
-              <stop offset="78%" stop-color="#f59e0b"/>
-              <stop offset="100%" stop-color="#fde68a"/>
-            </linearGradient>
-          </defs>
-          <rect width="800" height="540" fill="url(#s2)"/>
-          <circle cx="560" cy="240" r="76" fill="#fef3c7" opacity="0.92"/>
-          <path d="M0 330 Q220 265 440 335 T800 310 L800 540 L0 540 Z" fill="#92400e"/>
-          <path d="M0 390 Q240 330 490 400 T800 360 L800 540 L0 540 Z" fill="#78350f"/>
-          <path d="M0 445 Q280 405 560 465 T800 435 L800 540 L0 540 Z" fill="#451a03"/>
+          <rect width="800" height="540" fill="#161412"/>
+          <g stroke="#342f2a" stroke-width="1">
+            <line x1="160" y1="0" x2="160" y2="540"/>
+            <line x1="320" y1="0" x2="320" y2="540"/>
+            <line x1="480" y1="0" x2="480" y2="540"/>
+            <line x1="640" y1="0" x2="640" y2="540"/>
+            <line x1="0" y1="135" x2="800" y2="135"/>
+            <line x1="0" y1="270" x2="800" y2="270"/>
+            <line x1="0" y1="405" x2="800" y2="405"/>
+          </g>
+          <rect x="160" y="135" width="480" height="135" fill="#231c17" stroke="#e58644" stroke-width="1.5"/>
+          <rect x="320" y="270" width="320" height="135" fill="#1c1916" stroke="#625a52" stroke-width="1"/>
+          <rect x="160" y="270" width="160" height="135" fill="#212832" stroke="#6aa6d8" stroke-width="1.5"/>
+          <text x="56" y="74" fill="#eceae4" font-family="ui-monospace, monospace" font-size="22">PLATE E-12</text>
+          <text x="56" y="104" fill="#a29a90" font-family="ui-monospace, monospace" font-size="14">25.0330 N  121.5654 E  DATUM WGS84</text>
         </svg>
       `)
     },
     {
-      title: "暮色幾何 · Midnight Geometry",
+      title: "子午儀校準圖 46.20°N 006.14°E",
       url: svgDataUri(`
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540">
-          <defs>
-            <linearGradient id="g3" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#0f172a"/>
-              <stop offset="50%" stop-color="#312e81"/>
-              <stop offset="100%" stop-color="#0e7490"/>
-            </linearGradient>
-          </defs>
-          <rect width="800" height="540" fill="url(#g3)"/>
-          <circle cx="240" cy="240" r="160" fill="#6366f1" opacity="0.28"/>
-          <circle cx="540" cy="300" r="190" fill="#22d3ee" opacity="0.22"/>
-          <polygon points="150,430 370,130 590,430" fill="none" stroke="#e0e7ff" stroke-opacity="0.35" stroke-width="2"/>
-          <polygon points="240,430 430,190 620,430" fill="#818cf8" opacity="0.18"/>
-          <line x1="0" y1="430" x2="800" y2="430" stroke="#94a3b8" stroke-opacity="0.3" stroke-width="1.5"/>
-        </svg>
-      `)
-    },
-    {
-      title: "晨霧山脊 · Misty Highlands",
-      url: svgDataUri(`
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540">
-          <defs>
-            <linearGradient id="m4" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#0f172a"/>
-              <stop offset="55%" stop-color="#334155"/>
-              <stop offset="100%" stop-color="#94a3b8"/>
-            </linearGradient>
-          </defs>
-          <rect width="800" height="540" fill="url(#m4)"/>
-          <circle cx="210" cy="150" r="46" fill="#f8fafc" opacity="0.8"/>
-          <path d="M0 300 Q170 190 350 280 T800 250 L800 540 L0 540 Z" fill="#475569" opacity="0.75"/>
-          <path d="M0 365 Q230 270 460 355 T800 325 L800 540 L0 540 Z" fill="#1e293b" opacity="0.88"/>
-          <path d="M0 430 Q260 365 540 420 T800 400 L800 540 L0 540 Z" fill="#0f172a"/>
+          <rect width="800" height="540" fill="#111715"/>
+          <g stroke="#24352f" stroke-width="1">
+            <line x1="80" y1="0" x2="80" y2="540"/>
+            <line x1="240" y1="0" x2="240" y2="540"/>
+            <line x1="400" y1="0" x2="400" y2="540"/>
+            <line x1="560" y1="0" x2="560" y2="540"/>
+            <line x1="720" y1="0" x2="720" y2="540"/>
+            <line x1="0" y1="135" x2="800" y2="135"/>
+            <line x1="0" y1="270" x2="800" y2="270"/>
+            <line x1="0" y1="405" x2="800" y2="405"/>
+          </g>
+          <rect x="80" y="135" width="640" height="270" fill="none" stroke="#5b9c80" stroke-width="1.5"/>
+          <rect x="240" y="135" width="320" height="135" fill="#182621"/>
+          <line x1="400" y1="95" x2="400" y2="445" stroke="#7fd1ae" stroke-width="1.5"/>
+          <rect x="394" y="264" width="12" height="12" fill="#e58644"/>
+          <text x="56" y="74" fill="#e8ece9" font-family="ui-monospace, monospace" font-size="22">MERIDIAN M-06</text>
+          <text x="56" y="104" fill="#8ca398" font-family="ui-monospace, monospace" font-size="14">46.2044 N  006.1432 E  UTC SYNC</text>
         </svg>
       `)
     }
   ];
 
-  // Built-in Shareable Custom Micro-Widget Templates
-  const CUSTOM_TEMPLATES = [
+  // Permanent pinned entry (cannot be removed from Custom Micro-Widget Library)
+  const BLANK_CUSTOM_TEMPLATE = {
+    id: "tpl-blank-pinned",
+    pinned: true,
+    code: "NEW",
+    summary: "常駐入口：從空白範本建立全新的 Shadow DOM 微元件，自由編寫 HTML / CSS / JS。",
+    package: {
+      widgetType: "custom-script",
+      meta: {
+        name: "我的自訂微元件",
+        author: "YourName",
+        version: "1.0",
+        defaultSize: { w: 3, h: 3 }
+      },
+      html: `<div class="box">
+  <h3>自訂微元件</h3>
+  <p>點擊次數：<strong id="num">0</strong></p>
+  <button type="button" id="btn">+1 計數</button>
+</div>`,
+      css: `:host { display: block; width: 100%; height: 100%; font-family: "Switzer", ui-sans-serif, system-ui, sans-serif; }
+.box {
+  height: 100%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px;
+  color: var(--color-ink, #ecebe8); padding: 12px;
+}
+h3 { margin: 0; font-size: 14px; font-weight: 500; }
+p { margin: 0; font-size: 13px; font-family: "Geist Mono", ui-monospace, monospace; }
+button {
+  min-height: 32px; border: 1px solid var(--color-accent, #eb8a44); padding: 0 14px;
+  background: var(--color-accent, #eb8a44); color: var(--color-accent-ink, #17120e);
+  font-weight: 500; cursor: pointer;
+}`,
+      js: `const numEl = root.getElementById('num');
+const btn = root.getElementById('btn');
+let n = storage.get('count', 0);
+numEl.textContent = n;
+btn.addEventListener('click', () => {
+  n += 1;
+  numEl.textContent = n;
+  storage.set('count', n);
+});`
+    }
+  };
+
+  // Open-Source Custom Micro-Widget Library (History, Clock, Album, Calculator, Notes, Pomodoro)
+  const DEFAULT_LIBRARY_ITEMS = [
     {
-      id: "tpl-calc",
-      icon: "🧮",
-      summary: "支援四則運算、三角函數、開根號、次方與記憶體儲存的沙盒工程計算機。",
+      id: "lib-history",
+      code: "HS",
+      summary: "開放原始碼歷史紀錄列表：透過 host.getHistory 同步瀏覽器紀錄或本頁點擊紀錄，支援關鍵字篩選。",
+      package: {
+        widgetType: "custom-script",
+        meta: {
+          name: "歷史紀錄列表",
+          author: "WidgetCraft",
+          version: "2.1",
+          defaultSize: { w: 6, h: 3 }
+        },
+        html: `<div class="hist">
+  <div class="bar">
+    <span class="src" id="src">載入中</span>
+    <div class="tools">
+      <input id="q" type="text" placeholder="篩選標題或網址" aria-label="篩選歷史紀錄" />
+      <button type="button" id="act">重新整理</button>
+    </div>
+  </div>
+  <div class="list" id="list" role="list"></div>
+</div>`,
+        css: `:host { display: block; width: 100%; height: 100%; font-family: "Switzer", ui-sans-serif, system-ui, sans-serif; }
+* { box-sizing: border-box; }
+.hist { height: 100%; display: flex; flex-direction: column; color: var(--color-ink, #ecebe8); }
+.bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px; border-bottom: 1px solid var(--color-rule-2, #262523);
+  background: var(--color-paper-3, #111110); flex-shrink: 0;
+}
+.src { font-size: 11px; color: var(--color-accent-2, #84b6f4); white-space: nowrap; }
+.tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
+input {
+  width: 150px; min-height: 28px; padding: 0 8px;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper, #141312); color: var(--color-ink, #ecebe8);
+  font-size: 12px; outline: none;
+}
+input:focus { border-color: var(--color-focus, #eb8a44); }
+button {
+  min-height: 28px; padding: 0 8px;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper-2, #1c1b19); color: var(--color-ink-2, #d4d2cc);
+  font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+button:hover { border-color: var(--color-accent, #eb8a44); color: var(--color-ink, #ecebe8); }
+.list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+a.row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 10px; border-bottom: 1px solid var(--color-rule-2, #262523);
+  text-decoration: none; color: var(--color-ink-2, #d4d2cc); font-size: 12px;
+}
+a.row:hover { background: var(--color-paper-3, #111110); color: var(--color-ink, #ecebe8); }
+.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.m { font-family: "Geist Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 11px; color: var(--color-muted, #9b9994); flex-shrink: 0; }
+.empty { padding: 14px 10px; font-size: 12px; color: var(--color-muted, #9b9994); line-height: 1.55; }`,
+        js: `const srcEl = root.getElementById('src');
+const qEl = root.getElementById('q');
+const actBtn = root.getElementById('act');
+const listEl = root.getElementById('list');
+const maxItems = storage.get('maxItems', 30);
+let currentSource = 'local';
+
+function fmtTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const now = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return d.toDateString() === now.toDateString() ? hh + ':' + mm : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hh + ':' + mm;
+}
+
+function safeDomain(u) {
+  try { return new URL(u).hostname; } catch { return ''; }
+}
+
+function render(data) {
+  currentSource = (data && data.source) || 'local';
+  const items = (data && data.items) || [];
+  srcEl.textContent = currentSource === 'chrome' ? '瀏覽器同步' : '本頁操作紀錄';
+  actBtn.textContent = currentSource === 'chrome' ? '重新整理' : '清除';
+  listEl.innerHTML = '';
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = currentSource === 'chrome'
+      ? '沒有符合條件的瀏覽器歷史紀錄。'
+      : '尚無紀錄。點擊桌面的捷徑或使用搜尋列後會自動記錄於此；載入為 Chrome / Edge 擴充套件後會直接同步瀏覽器歷史紀錄。';
+    listEl.appendChild(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  items.forEach((it) => {
+    const a = document.createElement('a');
+    a.className = 'row';
+    a.setAttribute('role', 'listitem');
+    a.href = it.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.title = (it.title || it.url) + '\\n' + it.url;
+
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = (it.title && it.title.trim()) || safeDomain(it.url) || it.url;
+
+    const m = document.createElement('span');
+    m.className = 'm';
+    m.textContent = fmtTime(it.lastVisitTime) || safeDomain(it.url);
+
+    a.append(t, m);
+    frag.appendChild(a);
+  });
+  listEl.appendChild(frag);
+}
+
+function refresh() {
+  if (!host || typeof host.getHistory !== 'function') {
+    render({ source: 'local', items: [] });
+    return;
+  }
+  host.getHistory(qEl.value.trim(), maxItems).then(render).catch(() => render({ source: 'local', items: [] }));
+}
+
+qEl.addEventListener('input', refresh);
+actBtn.addEventListener('click', () => {
+  if (currentSource === 'chrome') {
+    refresh();
+  } else if (host && typeof host.clearLocalHistory === 'function') {
+    host.clearLocalHistory().then(refresh);
+  }
+});
+
+if (host && typeof host.onHistoryChange === 'function') {
+  host.onHistoryChange(refresh);
+}
+refresh();`
+      }
+    },
+    {
+      id: "lib-clock",
+      code: "CK",
+      summary: "開放原始碼儀表板時鐘：即時顯示時分秒、UTC 時區與日期，支援一鍵切換 24/12 小時制。",
+      package: {
+        widgetType: "custom-script",
+        meta: {
+          name: "儀表板時鐘",
+          author: "WidgetCraft",
+          version: "2.1",
+          defaultSize: { w: 3, h: 2 }
+        },
+        html: `<div class="clock">
+  <div class="head">
+    <span class="zone" id="zone">UTC</span>
+    <button type="button" class="fmt-btn" id="fmt-btn">24H</button>
+  </div>
+  <div class="time" id="time">--:--<span class="sec">:--</span></div>
+  <div class="date" id="date">----</div>
+</div>`,
+        css: `:host { display: block; width: 100%; height: 100%; font-family: "Switzer", ui-sans-serif, system-ui, sans-serif; }
+* { box-sizing: border-box; }
+.clock {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 12px;
+  color: var(--color-ink, #ecebe8);
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.zone {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--color-accent-2, #84b6f4);
+}
+.fmt-btn {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper-3, #111110);
+  color: var(--color-ink-2, #d4d2cc);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 11px;
+  cursor: pointer;
+}
+.fmt-btn:hover { border-color: var(--color-accent, #eb8a44); color: var(--color-ink, #ecebe8); }
+.time {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(22px, 2.2vw, 34px);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.sec { font-size: 0.56em; color: var(--color-accent, #eb8a44); margin-left: 2px; }
+.ampm { font-size: 0.42em; color: var(--color-muted, #9b9994); margin-left: 4px; }
+.date {
+  font-size: 12px;
+  color: var(--color-ink-2, #d4d2cc);
+  border-top: 1px solid var(--color-rule-2, #262523);
+  padding-top: 6px;
+}`,
+        js: `const timeEl = root.getElementById('time');
+const dateEl = root.getElementById('date');
+const zoneEl = root.getElementById('zone');
+const fmtBtn = root.getElementById('fmt-btn');
+const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+
+let use24h = storage.get('use24h', true);
+fmtBtn.textContent = use24h ? '24H' : '12H';
+
+function formatOffset(d) {
+  const mins = -d.getTimezoneOffset();
+  const sign = mins >= 0 ? '+' : '-';
+  const abs = Math.abs(mins);
+  const h = Math.floor(abs / 60);
+  const m = abs % 60;
+  return m === 0 ? 'UTC' + sign + h : 'UTC' + sign + h + ':' + String(m).padStart(2, '0');
+}
+
+function renderTime() {
+  const now = new Date();
+  let h = now.getHours();
+  let ampm = '';
+  if (!use24h) {
+    ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+  }
+  const hh = String(h).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  const ss = String(now.getSeconds()).padStart(2, '0');
+  timeEl.innerHTML = hh + ':' + mm + '<span class="sec">:' + ss + '</span>' + (ampm ? '<span class="ampm">' + ampm + '</span>' : '');
+  zoneEl.textContent = formatOffset(now);
+  dateEl.textContent = now.getFullYear() + ' 年 ' + (now.getMonth() + 1) + ' 月 ' + now.getDate() + ' 日 ' + weekdays[now.getDay()];
+}
+
+fmtBtn.addEventListener('click', () => {
+  use24h = !use24h;
+  storage.set('use24h', use24h);
+  fmtBtn.textContent = use24h ? '24H' : '12H';
+  renderTime();
+});
+
+renderTime();
+const timer = setInterval(() => {
+  if (!root.host || !root.host.isConnected) {
+    clearInterval(timer);
+    return;
+  }
+  renderTime();
+}, 1000);`
+      }
+    },
+    {
+      id: "lib-album",
+      code: "AL",
+      summary: "開放原始碼相簿輪播：內建圖片管理面板（網址／本機上傳／刪除與秒數設定），完全不依賴彈窗。",
+      package: {
+        widgetType: "custom-script",
+        meta: {
+          name: "相簿造景輪播",
+          author: "WidgetCraft",
+          version: "2.1",
+          defaultSize: { w: 6, h: 4 }
+        },
+        html: `<div class="album" id="album">
+  <img id="img" class="photo" alt="相簿圖片" />
+  <div class="bar">
+    <span class="cap" id="cap"></span>
+    <div class="ctrls">
+      <span class="cnt" id="cnt">1/1</span>
+      <button type="button" id="mgr-btn">管理</button>
+      <button type="button" id="pause-btn">暫停</button>
+      <button type="button" id="prev-btn" aria-label="上一張">‹</button>
+      <button type="button" id="next-btn" aria-label="下一張">›</button>
+    </div>
+  </div>
+  <div class="mgr hidden" id="mgr">
+    <div class="mgr-head">
+      <span>管理相簿圖片</span>
+      <button type="button" id="mgr-close">返回輪播</button>
+    </div>
+    <div class="mgr-add">
+      <input id="in-url" type="url" placeholder="貼上圖片網址 (https://...)" />
+      <input id="in-title" type="text" placeholder="圖片標題（可留空）" />
+      <div class="mgr-add-row">
+        <button type="button" id="btn-add-url" class="primary">加入網址</button>
+        <label class="file-btn">上傳本機圖<input id="in-file" type="file" accept="image/*" hidden /></label>
+        <button type="button" id="btn-reset-slides">恢復預設圖</button>
+      </div>
+    </div>
+    <div class="mgr-list" id="mgr-list"></div>
+  </div>
+</div>`,
+        css: `:host { display: block; width: 100%; height: 100%; font-family: "Switzer", ui-sans-serif, system-ui, sans-serif; }
+* { box-sizing: border-box; }
+.hidden { display: none !important; }
+.album { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--color-paper-3, #111110); color: var(--color-ink, #ecebe8); }
+.photo { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bar {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px;
+  background: color-mix(in oklab, var(--color-paper, #141312) 86%, transparent);
+  border-top: 1px solid var(--color-rule, #3a3936);
+}
+.cap { font-size: 12px; color: var(--color-ink, #ecebe8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ctrls { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.cnt { font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; color: var(--color-muted, #9b9994); margin-right: 4px; }
+button, .file-btn {
+  min-width: 28px; min-height: 28px; padding: 0 8px;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper-2, #1c1b19); color: var(--color-ink, #ecebe8);
+  font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+}
+button:hover, .file-btn:hover { border-color: var(--color-accent, #eb8a44); }
+button.primary { background: var(--color-accent, #eb8a44); border-color: var(--color-accent, #eb8a44); color: var(--color-accent-ink, #17120e); }
+.mgr {
+  position: absolute; inset: 0; z-index: 5;
+  background: var(--color-paper, #141312);
+  display: flex; flex-direction: column; padding: 10px; gap: 8px;
+}
+.mgr-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 500; }
+.mgr-add { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--color-rule-2, #262523); }
+.mgr-add input {
+  width: 100%; min-height: 30px; padding: 0 8px;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper-3, #111110); color: var(--color-ink, #ecebe8); font-size: 12px;
+}
+.mgr-add-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.mgr-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.mgr-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 8px; border: 1px solid var(--color-rule-2, #262523); background: var(--color-paper-2, #1c1b19); font-size: 12px;
+}
+.mgr-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }`,
+        js: `const defaultSlides = ${JSON.stringify(DEFAULT_ALBUM_SLIDES)};
+let slides = storage.get('slides', null);
+if (!Array.isArray(slides) || slides.length === 0) slides = defaultSlides.slice();
+
+const albumEl = root.getElementById('album');
+const imgEl = root.getElementById('img');
+const capEl = root.getElementById('cap');
+const cntEl = root.getElementById('cnt');
+const pauseBtn = root.getElementById('pause-btn');
+const prevBtn = root.getElementById('prev-btn');
+const nextBtn = root.getElementById('next-btn');
+const mgrBtn = root.getElementById('mgr-btn');
+const mgrEl = root.getElementById('mgr');
+const mgrClose = root.getElementById('mgr-close');
+const mgrList = root.getElementById('mgr-list');
+const inUrl = root.getElementById('in-url');
+const inTitle = root.getElementById('in-title');
+const inFile = root.getElementById('in-file');
+const btnAddUrl = root.getElementById('btn-add-url');
+const btnResetSlides = root.getElementById('btn-reset-slides');
+
+let idx = 0;
+let paused = false;
+let hovered = false;
+let managing = false;
+let timer = null;
+
+function show(n) {
+  if (slides.length === 0) slides = defaultSlides.slice();
+  idx = (n + slides.length) % slides.length;
+  const s = slides[idx];
+  imgEl.src = s.url;
+  imgEl.alt = s.title || '相簿圖片';
+  capEl.textContent = s.title || '';
+  cntEl.textContent = (idx + 1) + '/' + slides.length;
+}
+
+function syncTimer() {
+  if (timer) { clearInterval(timer); timer = null; }
+  if (slides.length > 1 && !paused && !hovered && !managing) {
+    timer = setInterval(() => {
+      if (!root.host || !root.host.isConnected) { clearInterval(timer); return; }
+      show(idx + 1);
+    }, 8000);
+  }
+}
+
+function renderManager() {
+  mgrList.innerHTML = '';
+  slides.forEach((s, i) => {
+    const row = document.createElement('div');
+    row.className = 'mgr-item';
+    const lbl = document.createElement('span');
+    lbl.textContent = (i + 1) + '. ' + (s.title || '相簿圖片');
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.textContent = '刪除';
+    del.addEventListener('click', () => {
+      slides.splice(i, 1);
+      if (slides.length === 0) slides = defaultSlides.slice();
+      storage.set('slides', slides);
+      renderManager();
+      show(Math.min(idx, slides.length - 1));
+    });
+    row.append(lbl, del);
+    mgrList.appendChild(row);
+  });
+}
+
+prevBtn.addEventListener('click', () => { show(idx - 1); syncTimer(); });
+nextBtn.addEventListener('click', () => { show(idx + 1); syncTimer(); });
+pauseBtn.addEventListener('click', () => {
+  paused = !paused;
+  pauseBtn.textContent = paused ? '播放' : '暫停';
+  syncTimer();
+});
+mgrBtn.addEventListener('click', () => {
+  managing = true;
+  renderManager();
+  mgrEl.classList.remove('hidden');
+  syncTimer();
+});
+mgrClose.addEventListener('click', () => {
+  managing = false;
+  mgrEl.classList.add('hidden');
+  syncTimer();
+});
+btnAddUrl.addEventListener('click', () => {
+  const u = inUrl.value.trim();
+  if (!u) return;
+  slides.push({ title: inTitle.value.trim() || '自訂相簿圖片', url: u });
+  storage.set('slides', slides);
+  inUrl.value = '';
+  inTitle.value = '';
+  renderManager();
+  show(slides.length - 1);
+});
+inFile.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const im = new Image();
+    im.onload = () => {
+      const scale = Math.min(1, 960 / im.width, 720 / im.height);
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.width * scale));
+      c.height = Math.max(1, Math.round(im.height * scale));
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      slides.push({ title: inTitle.value.trim() || file.name.replace(/\\.[^.]+$/, ''), url: c.toDataURL('image/jpeg', 0.8) });
+      storage.set('slides', slides);
+      inTitle.value = '';
+      renderManager();
+      show(slides.length - 1);
+    };
+    im.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+  e.target.value = '';
+});
+btnResetSlides.addEventListener('click', () => {
+  slides = defaultSlides.slice();
+  storage.set('slides', slides);
+  renderManager();
+  show(0);
+});
+albumEl.addEventListener('pointerenter', () => { hovered = true; syncTimer(); });
+albumEl.addEventListener('pointerleave', () => { hovered = false; syncTimer(); });
+
+show(0);
+syncTimer();`
+      }
+    },
+    {
+      id: "lib-calc",
+      code: "FX",
+      summary: "開放原始碼工程計算機：支援四則運算、三角函數、開根號、次方與獨立儲存。",
       package: {
         widgetType: "custom-script",
         meta: {
           name: "極簡工程計算機",
           author: "WidgetCraft",
-          version: "1.0",
-          defaultSize: { w: 3, h: 4 }
+          version: "2.0",
+          defaultSize: { w: 3, h: 5 }
         },
         html: `<div class="calc">
   <div class="calc-head">
-    <span class="title">CALC</span>
+    <span class="title">算式</span>
     <span class="hist" id="hist"></span>
   </div>
   <input id="res" class="display" readonly value="0" aria-label="計算結果" />
   <div class="keys" id="keys">
-    <button data-val="sin(" class="fn">sin</button>
-    <button data-val="cos(" class="fn">cos</button>
-    <button data-val="tan(" class="fn">tan</button>
-    <button data-act="clear" class="danger">AC</button>
+    <button type="button" data-val="sin(" class="fn">sin</button>
+    <button type="button" data-val="cos(" class="fn">cos</button>
+    <button type="button" data-val="tan(" class="fn">tan</button>
+    <button type="button" data-act="clear" class="danger">AC</button>
 
-    <button data-val="sqrt(" class="fn">√</button>
-    <button data-val="^2" class="fn">x²</button>
-    <button data-val="pi" class="fn">π</button>
-    <button data-act="back" class="op">⌫</button>
+    <button type="button" data-val="sqrt(" class="fn">√</button>
+    <button type="button" data-val="^2" class="fn">x²</button>
+    <button type="button" data-val="pi" class="fn">π</button>
+    <button type="button" data-act="back" class="op">DEL</button>
 
-    <button data-val="(">(</button>
-    <button data-val=")">)</button>
-    <button data-val="%">%</button>
-    <button data-val="/" class="op">÷</button>
+    <button type="button" data-val="(">(</button>
+    <button type="button" data-val=")">)</button>
+    <button type="button" data-val="%">%</button>
+    <button type="button" data-val="/" class="op">÷</button>
 
-    <button data-val="7">7</button>
-    <button data-val="8">8</button>
-    <button data-val="9">9</button>
-    <button data-val="*" class="op">×</button>
+    <button type="button" data-val="7">7</button>
+    <button type="button" data-val="8">8</button>
+    <button type="button" data-val="9">9</button>
+    <button type="button" data-val="*" class="op">×</button>
 
-    <button data-val="4">4</button>
-    <button data-val="5">5</button>
-    <button data-val="6">6</button>
-    <button data-val="-" class="op">−</button>
+    <button type="button" data-val="4">4</button>
+    <button type="button" data-val="5">5</button>
+    <button type="button" data-val="6">6</button>
+    <button type="button" data-val="-" class="op">−</button>
 
-    <button data-val="1">1</button>
-    <button data-val="2">2</button>
-    <button data-val="3">3</button>
-    <button data-val="+" class="op">+</button>
+    <button type="button" data-val="1">1</button>
+    <button type="button" data-val="2">2</button>
+    <button type="button" data-val="3">3</button>
+    <button type="button" data-val="+" class="op">+</button>
 
-    <button data-val="0" class="zero">0</button>
-    <button data-val=".">.</button>
-    <button data-act="eval" class="eq">=</button>
+    <button type="button" data-val="0" class="zero">0</button>
+    <button type="button" data-val=".">.</button>
+    <button type="button" data-act="eval" class="eq">=</button>
   </div>
 </div>`,
         css: `:host {
   display: block;
   width: 100%;
   height: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Switzer", ui-sans-serif, system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 .calc {
@@ -177,38 +676,33 @@
   height: 100%;
   padding: 10px;
   gap: 6px;
-  background: linear-gradient(160deg, rgba(18, 24, 38, 0.92), rgba(11, 15, 24, 0.96));
-  color: #f1f5f9;
+  background: transparent;
+  color: var(--color-ink, #ecebe8);
 }
 .calc-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 10px;
-  color: #94a3b8;
-  padding: 0 2px;
+  font-size: 12px;
+  color: var(--color-muted, #9b9994);
 }
-.title {
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: #60a5fa;
-}
+.title { font-weight: 500; color: var(--color-ink-2, #d4d2cc); }
 .hist {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 130px;
-  font-family: ui-monospace, monospace;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 .display {
   width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 9px;
-  background: rgba(7, 10, 17, 0.8);
-  color: #f8fafc;
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper-3, #111110);
+  color: var(--color-ink, #ecebe8);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 20px;
-  font-weight: 600;
   text-align: right;
   padding: 8px 10px;
   outline: none;
@@ -216,26 +710,27 @@
 .keys {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
 }
 button {
-  border: none;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.07);
-  color: #e2e8f0;
+  border: 1px solid var(--color-rule-2, #262523);
+  background: var(--color-paper-3, #111110);
+  color: var(--color-ink, #ecebe8);
+  font-family: "Geist Mono", ui-monospace, monospace;
   font-size: 12px;
-  font-weight: 600;
   cursor: pointer;
-  transition: background 0.12s ease, transform 0.08s ease;
 }
-button:hover { background: rgba(255, 255, 255, 0.16); }
-button:active { transform: scale(0.95); }
-button.fn { background: rgba(96, 165, 250, 0.13); color: #93c5fd; font-size: 11px; }
-button.op { background: rgba(167, 139, 250, 0.18); color: #ddd6fe; }
-button.danger { background: rgba(248, 113, 113, 0.2); color: #fca5a5; }
-button.eq { background: #5b8cff; color: #fff; }
-button.eq:hover { background: #739dff; }
+button:hover { border-color: var(--color-muted, #9b9994); }
+button.fn { color: var(--color-accent-2, #84b6f4); }
+button.op { color: var(--color-accent, #eb8a44); }
+button.danger { color: var(--color-error, #e06c64); }
+button.eq {
+  background: var(--color-accent, #eb8a44);
+  border-color: var(--color-accent, #eb8a44);
+  color: var(--color-accent-ink, #17120e);
+  font-weight: 600;
+}
 button.zero { grid-column: span 2; }`,
         js: `const res = root.getElementById('res');
 const hist = root.getElementById('hist');
@@ -309,20 +804,20 @@ keys.addEventListener('click', (e) => {
       }
     },
     {
-      id: "tpl-notes",
-      icon: "📝",
-      summary: "自動儲存至獨立沙盒 storage 的隨手便條紙，支援字數統計與一鍵清空。",
+      id: "lib-notes",
+      code: "NT",
+      summary: "開放原始碼快捷便條紙：自動儲存至獨立沙盒 storage，支援字數統計。",
       package: {
         widgetType: "custom-script",
         meta: {
           name: "快捷便條紙",
           author: "WidgetCraft",
-          version: "1.0",
-          defaultSize: { w: 3, h: 3 }
+          version: "2.0",
+          defaultSize: { w: 3, h: 6 }
         },
         html: `<div class="note">
   <div class="head">
-    <span class="badge">NOTE</span>
+    <span class="title">筆記內容</span>
     <span class="meta" id="count">0 字</span>
   </div>
   <textarea id="pad" placeholder="在這裡記下靈感、指令或待辦事項（自動儲存）..."></textarea>
@@ -331,49 +826,48 @@ keys.addEventListener('click', (e) => {
   display: block;
   width: 100%;
   height: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Switzer", ui-sans-serif, system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 .note {
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding: 10px 12px;
-  gap: 8px;
-  background: linear-gradient(155deg, rgba(30, 41, 59, 0.85), rgba(15, 23, 42, 0.92));
-  color: #e2e8f0;
+  padding: 10px;
+  gap: 6px;
+  color: var(--color-ink, #ecebe8);
 }
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12px;
 }
-.badge {
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #fbbf24;
+.title { font-weight: 500; color: var(--color-ink-2, #d4d2cc); }
+.meta {
+  color: var(--color-muted, #9b9994);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
-.meta { color: #94a3b8; font-family: ui-monospace, monospace; }
 textarea {
   flex: 1;
   width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 9px;
-  background: rgba(8, 12, 22, 0.55);
-  color: #f8fafc;
-  padding: 8px 10px;
+  border: 1px solid var(--color-rule-2, #262523);
+  background: var(--color-paper-3, #111110);
+  color: var(--color-ink, #ecebe8);
+  padding: 10px;
   font-family: inherit;
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.55;
   resize: none;
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: -3px;
 }
-textarea:focus { border-color: rgba(251, 191, 36, 0.55); }`,
+textarea:focus-visible { outline-color: var(--color-focus, #eb8a44); }`,
         js: `const pad = root.getElementById('pad');
 const count = root.getElementById('count');
 
-pad.value = storage.get('text', '• 按右上角「編輯排版」可拖曳方塊與調整尺寸\\n• 滑鼠移至本元件右上角可編輯程式碼或分享 JSON');
+pad.value = storage.get('text', '1. 僅搜尋列與捷徑為內建；歷史紀錄、時鐘、相簿、計算機與便條紙全部開放原始碼\\n2. 點擊「新增元件 → AI 製作 Prompt」可請 AI 直接幫你生成新微元件\\n3. 匯入的微元件會自動收錄到你的微元件庫，可隨時增刪');
 count.textContent = pad.value.length + ' 字';
 
 pad.addEventListener('input', () => {
@@ -383,30 +877,32 @@ pad.addEventListener('input', () => {
       }
     },
     {
-      id: "tpl-pomodoro",
-      icon: "⏱",
-      summary: "25 分鐘專注 / 5 分鐘休息的極簡番茄鐘微元件。",
+      id: "lib-pomodoro",
+      code: "TM",
+      summary: "開放原始碼專注計時器：25 分鐘專注 / 5 分鐘休息與累計完成次數。",
       package: {
         widgetType: "custom-script",
         meta: {
-          name: "番茄鐘專注計時",
+          name: "專注計時器",
           author: "WidgetCraft",
-          version: "1.0",
-          defaultSize: { w: 3, h: 2 }
+          version: "2.0",
+          defaultSize: { w: 4, h: 2 }
         },
         html: `<div class="pomo">
   <div class="top">
-    <span class="mode" id="mode">FOCUS 25m</span>
-    <span class="done" id="done">🍅 0</span>
+    <span class="mode" id="mode">專注 25 分</span>
+    <span class="done" id="done">完成 0 次</span>
   </div>
-  <div class="timer" id="timer">25:00</div>
-  <div class="actions">
-    <button id="toggle" class="primary">開始</button>
-    <button id="reset">重設</button>
-    <button id="switch">切換</button>
+  <div class="row">
+    <div class="timer" id="timer">25:00</div>
+    <div class="actions">
+      <button type="button" id="toggle" class="primary">開始</button>
+      <button type="button" id="reset">重設</button>
+      <button type="button" id="switch">切換</button>
+    </div>
   </div>
 </div>`,
-        css: `:host { display: block; width: 100%; height: 100%; font-family: -apple-system, sans-serif; }
+        css: `:host { display: block; width: 100%; height: 100%; font-family: "Switzer", ui-sans-serif, system-ui, sans-serif; }
 * { box-sizing: border-box; }
 .pomo {
   height: 100%;
@@ -414,18 +910,20 @@ pad.addEventListener('input', () => {
   flex-direction: column;
   justify-content: space-between;
   padding: 10px 12px;
-  background: linear-gradient(145deg, rgba(244, 63, 94, 0.16), rgba(15, 23, 42, 0.92));
-  color: #f8fafc;
+  color: var(--color-ink, #ecebe8);
 }
-.top { display: flex; justify-content: space-between; font-size: 11px; color: #fda4af; font-weight: 600; }
-.timer { text-align: center; font-family: ui-monospace, monospace; font-size: 30px; font-weight: 700; letter-spacing: 0.04em; }
-.actions { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 5px; }
+.top { display: flex; justify-content: space-between; font-size: 12px; color: var(--color-muted, #9b9994); }
+.done { font-family: "Geist Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; color: var(--color-accent-2, #84b6f4); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.timer { font-family: "Geist Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 28px; line-height: 1; }
+.actions { display: flex; gap: 6px; }
 button {
-  border: none; border-radius: 7px; padding: 6px 0; font-size: 11.5px; font-weight: 600;
-  background: rgba(255,255,255,0.1); color: #f8fafc; cursor: pointer;
+  min-height: 30px; padding: 0 10px;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper-3, #111110); color: var(--color-ink, #ecebe8);
+  font-size: 12px; font-weight: 500; cursor: pointer;
 }
-button.primary { background: #f43f5e; }
-button:hover { filter: brightness(1.12); }`,
+button.primary { background: var(--color-accent, #eb8a44); border-color: var(--color-accent, #eb8a44); color: var(--color-accent-ink, #17120e); }`,
         js: `const timerEl = root.getElementById('timer');
 const modeEl = root.getElementById('mode');
 const doneEl = root.getElementById('done');
@@ -443,8 +941,8 @@ function render() {
   const m = String(Math.floor(remaining / 60)).padStart(2, '0');
   const s = String(remaining % 60).padStart(2, '0');
   timerEl.textContent = m + ':' + s;
-  modeEl.textContent = isBreak ? 'BREAK 5m' : 'FOCUS 25m';
-  doneEl.textContent = '🍅 ' + count;
+  modeEl.textContent = isBreak ? '休息 5 分' : '專注 25 分';
+  doneEl.textContent = '完成 ' + count + ' 次';
   toggleBtn.textContent = running ? '暫停' : '開始';
 }
 
@@ -487,168 +985,251 @@ switchBtn.addEventListener('click', () => {
 
 render();`
       }
-    },
-    {
-      id: "tpl-blank",
-      icon: "✨",
-      summary: "從零開始打造專屬 Shadow DOM 微元件，內含基本容器與 storage 讀寫範例。",
-      package: {
-        widgetType: "custom-script",
-        meta: {
-          name: "我的自訂微元件",
-          author: "YourName",
-          version: "1.0",
-          defaultSize: { w: 3, h: 3 }
-        },
-        html: `<div class="box">
-  <h3>Hello WidgetCraft</h3>
-  <p>點擊次數：<strong id="num">0</strong></p>
-  <button id="btn">+1 計數</button>
-</div>`,
-        css: `:host { display: block; width: 100%; height: 100%; font-family: -apple-system, sans-serif; }
-.box {
-  height: 100%; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 8px;
-  background: rgba(15, 23, 42, 0.85); color: #f8fafc; padding: 12px;
-}
-h3 { margin: 0; font-size: 14px; color: #93c5fd; }
-p { margin: 0; font-size: 13px; }
-button {
-  border: none; border-radius: 8px; padding: 6px 14px;
-  background: #5b8cff; color: #fff; font-weight: 600; cursor: pointer;
-}`,
-        js: `const numEl = root.getElementById('num');
-const btn = root.getElementById('btn');
-let n = storage.get('count', 0);
-numEl.textContent = n;
-btn.addEventListener('click', () => {
-  n += 1;
-  numEl.textContent = n;
-  storage.set('count', n);
-});`
-      }
     }
   ];
 
-  function createShortcut(id, label, url, emoji, color) {
+  function createDefaultLibrary() {
+    return JSON.parse(JSON.stringify(DEFAULT_LIBRARY_ITEMS));
+  }
+
+  function getDefaultPackageById(libId) {
+    const found = DEFAULT_LIBRARY_ITEMS.find((it) => it.id === libId);
+    return found ? JSON.parse(JSON.stringify(found.package)) : null;
+  }
+
+  function buildAiWidgetPrompt(goalText, w, h) {
+    const req = (goalText && goalText.trim()) || "一個實用的桌面微元件（例如：每日喝水紀錄器、倒數日曆或待辦清單）";
+    const safeW = Math.max(1, Math.min(20, parseInt(w, 10) || 3));
+    const safeH = Math.max(1, Math.min(12, parseInt(h, 10) || 4));
+    const fence = "```";
+
+    return `請幫我為「WidgetCraft」桌面起始頁製作一個自訂微元件。
+
+【需求】
+功能：${req}
+建議格數：${safeW} × ${safeH}（每格為正方形）
+
+【輸出格式（重要：請拆成以下 4 個程式碼區塊，不要把 HTML/CSS/JS 塞進單一 JSON 字串裡，以避免跳脫字元錯誤）】
+請依序輸出以下 4 個區塊（meta 區塊內只要放極簡 JSON）：
+
+${fence}meta
+{
+  "name": "元件名稱",
+  "author": "AI",
+  "version": "1.0",
+  "defaultSize": { "w": ${safeW}, "h": ${safeH} }
+}
+${fence}
+
+${fence}html
+<div class="wrap">...</div>
+${fence}
+
+${fence}css
+:host { display: block; width: 100%; height: 100%; }
+* { box-sizing: border-box; }
+${fence}
+
+${fence}js
+// 這裡直接寫一般 JS，不需要跳脫引號或換行
+${fence}
+
+【沙盒環境規則（請嚴格遵守以免執行噴錯）】
+1. JS 會在函式 (root, storage, host) 中執行：
+   - root：此元件的 ShadowRoot。請一律用 root.getElementById(...) / root.querySelector(...) 抓元素，不要用 document.getElementById。
+   - storage：獨立持久化儲存，只有 4 個方法：storage.get(key, defaultValue)、storage.set(key, value)、storage.remove(key)、storage.clear()。不可使用 window.localStorage。
+   - host（選用）：host.getHistory(query, maxResults) 回傳 Promise<{ source, items }>、host.onHistoryChange(cb)。
+2. 禁止事項（違反會被瀏覽器或 MV3 沙盒擋下）：
+   - 禁止 import / export 語法與任何外部 CDN 套件（限純 HTML + CSS + Vanilla JS）。
+   - 禁止 HTML 內聯事件（如 onclick="..."），一律在 js 中用 addEventListener 綁定，且按鈕加上 type="button"。
+   - 禁止 window.alert / window.prompt / window.confirm（請直接在元件內做輸入框與按鈕）。
+   - 除非需求明確要求連線，否則請做純離線可運作的功能，不要對無 CORS 的網站呼叫 fetch。
+   - 若使用 setInterval，回呼第一行必須檢查：if (!root.host || !root.host.isConnected) { clearInterval(timer); return; }。
+3. 樣式建議：
+   - 外層容器已由主頁加上標題列與細框，內部請填滿 100% 寬高且不要加陰影。
+   - 顏色請優先使用主頁 CSS 變數（附 fallback）以自動適配 5 套色系：
+     var(--color-paper-3, #111110)、var(--color-paper-2, #1c1b19)、var(--color-ink, #ecebe8)、var(--color-ink-2, #d4d2cc)、var(--color-muted, #9b9994)、var(--color-rule, #3a3936)、var(--color-accent, #eb8a44)、var(--color-accent-ink, #17120e)、var(--color-accent-2, #84b6f4)。
+
+【正確輸出最小範例】
+${fence}meta
+{"name":"計數器","author":"AI","version":"1.0","defaultSize":{"w":2,"h":2}}
+${fence}
+${fence}html
+<div class="box"><strong id="n">0</strong><button type="button" id="add">+1</button></div>
+${fence}
+${fence}css
+:host{display:block;width:100%;height:100%;font-family:system-ui,sans-serif;}
+.box{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--color-ink,#ecebe8);}
+button{min-height:32px;padding:0 14px;border:1px solid var(--color-accent,#eb8a44);background:var(--color-accent,#eb8a44);color:var(--color-accent-ink,#17120e);cursor:pointer;}
+${fence}
+${fence}js
+const nEl = root.getElementById('n');
+const addBtn = root.getElementById('add');
+let n = storage.get('n', 0);
+nEl.textContent = n;
+addBtn.addEventListener('click', () => { n += 1; nEl.textContent = n; storage.set('n', n); });
+${fence}`;
+  }
+
+  function createShortcut(id, x, y, label, url, monoCode) {
     return {
       id,
       type: "shortcut",
+      x,
+      y,
       w: 1,
       h: 1,
       config: {
         label,
         url,
-        icon: emoji,
-        useFavicon: true,
-        color
+        icon: monoCode,
+        useFavicon: true
       }
     };
   }
 
   function createDefaultProfile() {
-    const calcPkg = JSON.parse(JSON.stringify(CUSTOM_TEMPLATES[0].package));
-    const notePkg = JSON.parse(JSON.stringify(CUSTOM_TEMPLATES[1].package));
+    const historyPkg = getDefaultPackageById("lib-history");
+    const clockPkg = getDefaultPackageById("lib-clock");
+    const albumPkg = getDefaultPackageById("lib-album");
+    const calcPkg = getDefaultPackageById("lib-calc");
+    const notePkg = getDefaultPackageById("lib-notes");
+    const pomoPkg = getDefaultPackageById("lib-pomodoro");
 
-    // Arranged for a 100% flush 16-column × 5-row desktop bento layout
+    // Built-in: ONLY search & shortcut
+    // Open-source custom-script: history, clock, album, calc, note, pomodoro
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       settings: {
         cols: 16,
-        cellSize: 64,
-        gap: 12,
-        theme: "dark"
+        rowsMode: "auto",
+        cellSize: "auto",
+        gap: 8,
+        palette: "rim-night",
+        bgImage: "",
+        bgScrim: 45,
+        surfaceAlpha: 100
       },
       widgets: [
-        // Row 1: Search (10x1) + Clock (3x2) + Calculator (3x4)
+        // Row 1: Built-in Search (10x1) + Open-source Clock (3x2) + Open-source Calculator (3x5)
         {
           id: "w-search-1",
           type: "search",
+          x: 1,
+          y: 1,
           w: 10,
           h: 1,
           config: {
             mode: "google",
             aiProvider: "chatgpt",
-            placeholder: "輸入關鍵字搜尋，或切換 AI 快速提問...",
+            placeholder: "輸入關鍵字搜尋，或切換 AI 引擎提問",
             newTab: true
           }
         },
         {
-          id: "w-clock-1",
-          type: "clock",
+          id: "w-custom-clock",
+          type: "custom-script",
+          x: 11,
+          y: 1,
           w: 3,
           h: 2,
-          config: {
-            label: "LOCAL TIME",
-            use24h: true,
-            showSeconds: true,
-            showDate: true
-          }
+          package: clockPkg
         },
         {
           id: "w-custom-calc",
           type: "custom-script",
+          x: 14,
+          y: 1,
           w: 3,
-          h: 4,
+          h: 5,
           package: calcPkg
         },
 
-        // Row 2..5 left: Photo Album (6x4)
+        // Left top (cols 1..6, rows 2..5): Open-source Album Slideshow (6x4)
         {
-          id: "w-album-1",
-          type: "album",
+          id: "w-custom-album",
+          type: "custom-script",
+          x: 1,
+          y: 2,
           w: 6,
           h: 4,
-          config: {
-            intervalSec: 7,
-            slides: JSON.parse(JSON.stringify(DEFAULT_ALBUM_SLIDES))
-          }
+          package: albumPkg
         },
 
-        // Row 2 middle (cols 7..10): 4 shortcuts
-        createShortcut("s-gh", "GitHub", "https://github.com", "🐙", "#24292f"),
-        createShortcut("s-yt", "YouTube", "https://www.youtube.com", "▶", "#dc2626"),
-        createShortcut("s-gm", "Gmail", "https://mail.google.com", "✉", "#ea4335"),
-        createShortcut("s-dr", "Drive", "https://drive.google.com", "▲", "#16a34a"),
+        // Left bottom (cols 1..6, rows 6..8): Open-source History List (6x3)
+        {
+          id: "w-custom-history",
+          type: "custom-script",
+          x: 1,
+          y: 6,
+          w: 6,
+          h: 3,
+          package: historyPkg
+        },
 
-        // Row 3 middle (cols 7..10): 4 shortcuts
-        createShortcut("s-gpt", "ChatGPT", "https://chatgpt.com", "✦", "#10a37f"),
-        createShortcut("s-gem", "Gemini", "https://gemini.google.com", "✧", "#4f46e5"),
-        createShortcut("s-cld", "Claude", "https://claude.ai", "◈", "#d97706"),
-        createShortcut("s-ppx", "Perplexity", "https://www.perplexity.ai", "◎", "#0891b2"),
+        // Middle cols 7..10, rows 2..6: 20 pinned 1x1 Built-in Shortcuts
+        createShortcut("s-gh", 7, 2, "GitHub", "https://github.com", "GH"),
+        createShortcut("s-yt", 8, 2, "YouTube", "https://www.youtube.com", "YT"),
+        createShortcut("s-gm", 9, 2, "Gmail", "https://mail.google.com", "GM"),
+        createShortcut("s-dr", 10, 2, "Drive", "https://drive.google.com", "DR"),
 
-        // Row 3..5 cols 11..13: Custom Scratchpad (3x3)
+        createShortcut("s-gpt", 7, 3, "ChatGPT", "https://chatgpt.com", "AI"),
+        createShortcut("s-gem", 8, 3, "Gemini", "https://gemini.google.com", "GE"),
+        createShortcut("s-cld", 9, 3, "Claude", "https://claude.ai", "CL"),
+        createShortcut("s-ppx", 10, 3, "Perplexity", "https://www.perplexity.ai", "PX"),
+
+        createShortcut("s-not", 7, 4, "Notion", "https://www.notion.so", "NT"),
+        createShortcut("s-fig", 8, 4, "Figma", "https://www.figma.com", "FG"),
+        createShortcut("s-mdn", 9, 4, "MDN", "https://developer.mozilla.org", "MD"),
+        createShortcut("s-x", 10, 4, "X", "https://x.com", "X"),
+
+        createShortcut("s-red", 7, 5, "Reddit", "https://www.reddit.com", "RD"),
+        createShortcut("s-hn", 8, 5, "HackerNews", "https://news.ycombinator.com", "HN"),
+        createShortcut("s-cal", 9, 5, "Calendar", "https://calendar.google.com", "CA"),
+        createShortcut("s-map", 10, 5, "Maps", "https://maps.google.com", "MP"),
+
+        createShortcut("s-spt", 7, 6, "Spotify", "https://open.spotify.com", "SP"),
+        createShortcut("s-tr", 8, 6, "Translate", "https://translate.google.com", "TR"),
+        createShortcut("s-wiki", 9, 6, "Wikipedia", "https://zh.wikipedia.org", "WK"),
+        createShortcut("s-so", 10, 6, "Stack", "https://stackoverflow.com", "SO"),
+
+        // Bottom middle cols 7..10, rows 7..8: Open-source Pomodoro Timer (4x2)
+        {
+          id: "w-custom-pomo",
+          type: "custom-script",
+          x: 7,
+          y: 7,
+          w: 4,
+          h: 2,
+          package: pomoPkg
+        },
+
+        // Cols 11..13, rows 3..8: Open-source Scratchpad Note (3x6)
         {
           id: "w-custom-note",
           type: "custom-script",
+          x: 11,
+          y: 3,
           w: 3,
-          h: 3,
+          h: 6,
           package: notePkg
         },
 
-        // Row 4 middle (cols 7..10): 4 shortcuts
-        createShortcut("s-not", "Notion", "https://www.notion.so", "N", "#334155"),
-        createShortcut("s-fig", "Figma", "https://www.figma.com", "❖", "#7c3aed"),
-        createShortcut("s-mdn", "MDN", "https://developer.mozilla.org", "M", "#1d4ed8"),
-        createShortcut("s-x", "X", "https://x.com", "𝕏", "#18181b"),
-
-        // Row 5 middle (cols 7..10): 4 shortcuts
-        createShortcut("s-red", "Reddit", "https://www.reddit.com", "R", "#ea580c"),
-        createShortcut("s-hn", "HackerNews", "https://news.ycombinator.com", "Y", "#f97316"),
-        createShortcut("s-cal", "Calendar", "https://calendar.google.com", "📅", "#2563eb"),
-        createShortcut("s-map", "Maps", "https://maps.google.com", "📍", "#059669"),
-
-        // Row 5 right (cols 14..16): 3 shortcuts beneath Calculator
-        createShortcut("s-spt", "Spotify", "https://open.spotify.com", "♫", "#16a34a"),
-        createShortcut("s-tr", "Translate", "https://translate.google.com", "文", "#2563eb"),
-        createShortcut("s-wiki", "Wikipedia", "https://zh.wikipedia.org", "W", "#475569")
+        // Right cols 14..16, row 6: 3 Built-in Shortcuts (rows 7..8 open for freeform placement)
+        createShortcut("s-npm", 14, 6, "npm", "https://www.npmjs.com", "NP"),
+        createShortcut("s-can", 15, 6, "CanIUse", "https://caniuse.com", "CI"),
+        createShortcut("s-dev", 16, 6, "DevDocs", "https://devdocs.io", "DD")
       ]
     };
   }
 
   WC.defaults = {
     DEFAULT_ALBUM_SLIDES,
-    CUSTOM_TEMPLATES,
+    BLANK_CUSTOM_TEMPLATE,
+    CUSTOM_TEMPLATES: DEFAULT_LIBRARY_ITEMS,
+    createDefaultLibrary,
+    getDefaultPackageById,
+    buildAiWidgetPrompt,
     createDefaultProfile
   };
 })(window);

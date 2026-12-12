@@ -1,81 +1,379 @@
 /* ==========================================================================
-   WidgetCraft — Desktop-Only Unit Grid Engine (CSS Grid + HTML5 Drag & Drop)
+   WidgetCraft — Full-Viewport Freeform 2D Coordinate Grid Engine
+   Explicit (x, y, w, h) placement with pointer drag-to-move & drag-to-resize.
    ========================================================================== */
 
 (function (global) {
   const WC = (global.WidgetCraft = global.WidgetCraft || {});
 
+  const SVG_EDIT =
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 13.5h3l7.5-7.5-3-3-7.5 7.5v3z"/></svg>';
+  const SVG_SHARE =
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2.5v7.5M5 5.5L8 2.5l3 3M3 10.5v3h10v-3"/></svg>';
+  const SVG_DELETE =
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5v8.5h6v-8.5"/></svg>';
+  const SVG_RESIZE =
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 6v7H6M13 10v3h-3"/></svg>';
+
   function createGridEngine(options) {
     const gridEl = options.gridEl;
+    const guidesEl = options.guidesEl;
+    const stageEl = options.stageEl;
     const badgeEl = options.badgeEl;
+    const wallpaperEl = options.wallpaperEl;
     const callbacks = options.callbacks || {};
 
     let editMode = false;
-    let draggedId = null;
+    let selectedId = null;
+    let currentCols = 16;
+    let currentRows = 9;
+    let currentCellSize = 72;
+    let currentGap = 8;
+    let latestProfile = null;
+    let activeGhost = null;
 
-    function applyGridSettings(settings) {
+    function computeSquareMetrics(profile) {
+      const settings = profile.settings || {};
+      const gap = settings.gap || 8;
+      const workspaceEl = stageEl ? stageEl.parentElement : null;
+
+      // Measure actual workspace inner space (excluding 16px padding on each side)
+      const pad = 32;
+      const availW = Math.max(
+        640,
+        workspaceEl && workspaceEl.clientWidth > 0 ? workspaceEl.clientWidth - pad : (global.innerWidth || 1440) - pad
+      );
+      const availH = Math.max(
+        420,
+        workspaceEl && workspaceEl.clientHeight > 0 ? workspaceEl.clientHeight - pad : (global.innerHeight || 900) - 84
+      );
+
+      let maxRight = 0;
+      let maxBottom = 0;
+      (profile.widgets || []).forEach((w) => {
+        maxRight = Math.max(maxRight, (w.x || 1) + (w.w || 1) - 1);
+        maxBottom = Math.max(maxBottom, (w.y || 1) + (w.h || 1) - 1);
+      });
+
+      const fixedCell = [56, 64, 72, 84, 96].includes(Number(settings.cellSize))
+        ? Number(settings.cellSize)
+        : null;
+
+      let cols;
+      let cellSize;
+
+      if (fixedCell) {
+        // Strict fixed pixel square: never fluctuates, never displaces existing widgets
+        cellSize = fixedCell;
+        const fitCols = Math.max(8, Math.floor((availW + gap) / (cellSize + gap)));
+        cols = Math.max(fitCols, maxRight);
+      } else {
+        // Auto-fit by chosen column count: 1:1 square fills viewport width
+        cols = [12, 16, 20].includes(Number(settings.cols)) ? Number(settings.cols) : 16;
+        cellSize = Math.max(44, Math.floor((availW - (cols - 1) * gap) / cols));
+      }
+
+      const fitRows = Math.max(4, Math.floor((availH + gap) / (cellSize + gap)));
+      const minRows =
+        typeof settings.rowsMode === "number" && settings.rowsMode >= 6
+          ? Math.max(settings.rowsMode, fitRows)
+          : fitRows;
+
+      const rows = Math.max(minRows, maxBottom);
+      return { cols, rows, cellSize, gap, isFixed: Boolean(fixedCell) };
+    }
+
+    function fitWidgetsIntoCols(profile, cols) {
+      let changed = false;
+      const placed = [];
+      (profile.widgets || []).forEach((w) => {
+        const origW = w.w;
+        const origX = w.x;
+        const origY = w.y;
+
+        if (w.w > cols) w.w = cols;
+        if (w.x + w.w - 1 > cols) {
+          w.x = Math.max(1, cols - w.w + 1);
+        }
+        if (!WC.storage.isPlacementValid(placed, w, cols, null)) {
+          const slot = WC.storage.findFreeSlot(placed, w.w, w.h, cols, Math.max(12, currentRows));
+          w.x = slot.x;
+          w.y = slot.y;
+        }
+        if (w.w !== origW || w.x !== origX || w.y !== origY) {
+          changed = true;
+        }
+        placed.push(w);
+      });
+      return changed;
+    }
+
+    function applyAppearanceAndGrid(profile, allowReflow) {
+      const settings = profile.settings || {};
       const root = document.documentElement;
-      const cols = settings.cols || 16;
-      const cellSize = settings.cellSize || 64;
-      const gap = settings.gap || 12;
+      let metrics = computeSquareMetrics(profile);
 
-      root.style.setProperty("--grid-cols", String(cols));
-      root.style.setProperty("--cell-size", cellSize + "px");
-      root.style.setProperty("--grid-gap", gap + "px");
-      root.setAttribute("data-theme", settings.theme === "light" ? "light" : "dark");
+      // Only reflow widgets when the user explicitly chose a narrower auto column count
+      if (allowReflow && !metrics.isFixed && fitWidgetsIntoCols(profile, metrics.cols)) {
+        metrics = computeSquareMetrics(profile);
+        if (callbacks.onSilentSave) callbacks.onSilentSave();
+      }
+
+      currentCols = metrics.cols;
+      currentRows = metrics.rows;
+      currentCellSize = metrics.cellSize;
+      currentGap = metrics.gap;
+
+      root.setAttribute("data-palette", settings.palette || "rim-night");
+      root.style.setProperty("--grid-cols", String(currentCols));
+      root.style.setProperty("--grid-rows", String(currentRows));
+      root.style.setProperty("--cell-size", currentCellSize + "px");
+      root.style.setProperty("--grid-gap", currentGap + "px");
+      root.style.setProperty("--bg-scrim-opacity", String((settings.bgScrim ?? 45) / 100));
+      root.style.setProperty("--surface-alpha", (settings.surfaceAlpha ?? 100) + "%");
+
+      const bgImg = (settings.bgImage || "").trim();
+      if (wallpaperEl) {
+        if (bgImg) {
+          wallpaperEl.style.backgroundImage = `url("${bgImg.replace(/"/g, '\\"')}")`;
+          document.body.classList.add("has-wallpaper");
+        } else {
+          wallpaperEl.style.backgroundImage = "";
+          document.body.classList.remove("has-wallpaper");
+        }
+      }
 
       if (badgeEl) {
-        badgeEl.textContent = `${cols} 欄 × ${cellSize}px 桌面網格`;
+        badgeEl.textContent = `${currentCols} × ${currentRows} 正方網格 (${currentCellSize}×${currentCellSize}px)`;
       }
+
+      if (WC.sandbox && typeof WC.sandbox.syncThemeTokens === "function") {
+        WC.sandbox.syncThemeTokens();
+      }
+
+      renderGuides();
+    }
+
+    function renderGuides() {
+      if (!guidesEl) return;
+      const needed = currentCols * currentRows;
+      if (guidesEl.childElementCount === needed) return;
+      guidesEl.innerHTML = "";
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < needed; i++) {
+        const cell = document.createElement("div");
+        cell.className = "grid-guide-cell";
+        frag.appendChild(cell);
+      }
+      guidesEl.appendChild(frag);
+    }
+
+    function getDimensions() {
+      return { cols: currentCols, rows: currentRows, cellSize: currentCellSize, gap: currentGap };
     }
 
     function setEditMode(flag) {
       editMode = Boolean(flag);
       document.body.classList.toggle("edit-mode", editMode);
-
-      const cards = gridEl.querySelectorAll(".widget-card");
-      cards.forEach((card) => {
-        card.setAttribute("draggable", editMode ? "true" : "false");
-      });
+      if (!editMode) {
+        selectedId = null;
+        clearSelectionVisuals();
+      }
     }
 
     function isEditMode() {
       return editMode;
     }
 
-    function buildEditOverlay(widget, maxCols) {
+    function setSelectedId(id) {
+      selectedId = id || null;
+      clearSelectionVisuals();
+      if (selectedId) {
+        const card = gridEl.querySelector(`.widget-card[data-id="${CSS.escape(selectedId)}"]`);
+        if (card) card.classList.add("is-selected");
+      }
+    }
+
+    function clearSelectionVisuals() {
+      gridEl.querySelectorAll(".widget-card.is-selected").forEach((el) => {
+        el.classList.remove("is-selected");
+      });
+    }
+
+    function showGhost(x, y, w, h, valid) {
+      if (!activeGhost) {
+        activeGhost = document.createElement("div");
+        activeGhost.className = "grid-ghost";
+        const lbl = document.createElement("span");
+        lbl.className = "grid-ghost-label";
+        activeGhost.appendChild(lbl);
+        gridEl.appendChild(activeGhost);
+      }
+      activeGhost.style.setProperty("--gx", String(x));
+      activeGhost.style.setProperty("--gy", String(y));
+      activeGhost.style.setProperty("--gw", String(w));
+      activeGhost.style.setProperty("--gh", String(h));
+      activeGhost.classList.toggle("is-invalid", !valid);
+      activeGhost.firstChild.textContent = `X${x} Y${y} (${w}×${h})${valid ? "" : " 重疊"}`;
+    }
+
+    function hideGhost() {
+      if (activeGhost) {
+        activeGhost.remove();
+        activeGhost = null;
+      }
+    }
+
+    function beginPointerMove(e, card, widget) {
+      if (!editMode || e.button !== 0) return;
+      if (e.target.closest("button")) return;
+
+      e.preventDefault();
+      setSelectedId(widget.id);
+      if (callbacks.onSelectWidget) callbacks.onSelectWidget(widget.id);
+
+      const rect = gridEl.getBoundingClientRect();
+      const stepX = (rect.width + currentGap) / currentCols;
+      const stepY = (rect.height + currentGap) / currentRows;
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+
+      let moved = false;
+      let targetX = widget.x;
+      let targetY = widget.y;
+      let valid = true;
+
+      function onMove(ev) {
+        const dx = ev.clientX - startClientX;
+        const dy = ev.clientY - startClientY;
+        if (!moved && Math.hypot(dx, dy) < 5) return;
+
+        if (!moved) {
+          moved = true;
+          card.classList.add("is-dragging");
+        }
+
+        const nextX = Math.max(1, Math.min(currentCols - widget.w + 1, widget.x + Math.round(dx / stepX)));
+        const nextY = Math.max(1, Math.min(currentRows - widget.h + 1, widget.y + Math.round(dy / stepY)));
+
+        targetX = nextX;
+        targetY = nextY;
+        valid = WC.storage.isPlacementValid(
+          latestProfile.widgets,
+          { x: targetX, y: targetY, w: widget.w, h: widget.h },
+          currentCols,
+          currentRows,
+          widget.id
+        );
+        showGhost(targetX, targetY, widget.w, widget.h, valid);
+      }
+
+      function onUp() {
+        global.removeEventListener("pointermove", onMove);
+        global.removeEventListener("pointerup", onUp);
+        card.classList.remove("is-dragging");
+        hideGhost();
+
+        if (moved && valid && (targetX !== widget.x || targetY !== widget.y)) {
+          if (callbacks.onMoveWidget) {
+            callbacks.onMoveWidget(widget.id, targetX, targetY);
+          }
+        }
+      }
+
+      global.addEventListener("pointermove", onMove);
+      global.addEventListener("pointerup", onUp);
+    }
+
+    function beginPointerResize(e, card, widget) {
+      if (!editMode || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      setSelectedId(widget.id);
+      if (callbacks.onSelectWidget) callbacks.onSelectWidget(widget.id);
+
+      const rect = gridEl.getBoundingClientRect();
+      const stepX = (rect.width + currentGap) / currentCols;
+      const stepY = (rect.height + currentGap) / currentRows;
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+
+      let targetW = widget.w;
+      let targetH = widget.h;
+      let valid = true;
+
+      function onMove(ev) {
+        const dx = ev.clientX - startClientX;
+        const dy = ev.clientY - startClientY;
+
+        targetW = Math.max(1, Math.min(currentCols - widget.x + 1, widget.w + Math.round(dx / stepX)));
+        targetH = Math.max(1, Math.min(currentRows - widget.y + 1, widget.h + Math.round(dy / stepY)));
+
+        valid = WC.storage.isPlacementValid(
+          latestProfile.widgets,
+          { x: widget.x, y: widget.y, w: targetW, h: targetH },
+          currentCols,
+          currentRows,
+          widget.id
+        );
+        showGhost(widget.x, widget.y, targetW, targetH, valid);
+      }
+
+      function onUp() {
+        global.removeEventListener("pointermove", onMove);
+        global.removeEventListener("pointerup", onUp);
+        hideGhost();
+
+        if (valid && (targetW !== widget.w || targetH !== widget.h)) {
+          if (callbacks.onResizeWidget) {
+            callbacks.onResizeWidget(widget.id, targetW, targetH);
+          }
+        }
+      }
+
+      global.addEventListener("pointermove", onMove);
+      global.addEventListener("pointerup", onUp);
+    }
+
+    function buildEditOverlay(card, widget) {
+      const title = WC.widgets.getWidgetDisplayTitle(widget);
       const overlay = document.createElement("div");
       overlay.className = "widget-edit-overlay";
+      overlay.setAttribute("tabindex", "0");
+      overlay.setAttribute("role", "button");
+      overlay.setAttribute("aria-label", `選取元件 ${title}（座標 X${widget.x} Y${widget.y}，尺寸 ${widget.w}×${widget.h}）`);
 
-      const topRow = document.createElement("div");
-      topRow.className = "edit-top-row";
+      const head = document.createElement("div");
+      head.className = "edit-overlay-head";
 
       const pill = document.createElement("span");
       pill.className = "edit-drag-pill";
-      pill.textContent = "⋮⋮ " + WC.widgets.getWidgetDisplayTitle(widget);
+      pill.textContent = title;
 
       const btnGroup = document.createElement("div");
       btnGroup.className = "edit-btn-group";
 
-      // Edit button
+      // Spacious 32px Edit button
       const editBtn = document.createElement("button");
       editBtn.type = "button";
-      editBtn.className = "edit-mini-btn";
-      editBtn.title = widget.type === "custom-script" ? "編輯程式碼與微元件設定" : "編輯元件設定";
-      editBtn.textContent = widget.type === "custom-script" ? "</>" : "⚙";
+      editBtn.className = "edit-action-btn";
+      editBtn.title = widget.type === "custom-script" ? "開啟微元件程式碼抽屜" : "開啟元件設定抽屜";
+      editBtn.setAttribute("aria-label", `編輯 ${title}`);
+      editBtn.innerHTML = SVG_EDIT + (widget.w >= 3 ? "<span>編輯</span>" : "");
       editBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (callbacks.onEditWidget) callbacks.onEditWidget(widget.id);
       });
       btnGroup.appendChild(editBtn);
 
-      // Share button for custom micro-widgets
       if (widget.type === "custom-script") {
         const shareBtn = document.createElement("button");
         shareBtn.type = "button";
-        shareBtn.className = "edit-mini-btn";
-        shareBtn.title = "分享此元件 (JSON)";
-        shareBtn.textContent = "⤴";
+        shareBtn.className = "edit-action-btn";
+        shareBtn.title = "開啟分享 JSON 抽屜";
+        shareBtn.setAttribute("aria-label", `分享 ${title} 的 JSON`);
+        shareBtn.innerHTML = SVG_SHARE;
         shareBtn.addEventListener("click", (e) => {
           e.stopPropagation();
           if (callbacks.onShareWidget) callbacks.onShareWidget(widget.id);
@@ -83,152 +381,126 @@
         btnGroup.appendChild(shareBtn);
       }
 
-      // Delete button
+      // Spacious 32px Delete button
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "edit-mini-btn danger";
-      delBtn.title = "刪除元件";
-      delBtn.textContent = "✕";
+      delBtn.className = "edit-action-btn danger";
+      delBtn.title = "刪除此元件";
+      delBtn.setAttribute("aria-label", `刪除 ${title}`);
+      delBtn.innerHTML = SVG_DELETE;
       delBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (callbacks.onDeleteWidget) callbacks.onDeleteWidget(widget.id);
       });
       btnGroup.appendChild(delBtn);
 
-      topRow.appendChild(pill);
-      topRow.appendChild(btnGroup);
-      overlay.appendChild(topRow);
+      head.append(pill, btnGroup);
+      overlay.appendChild(head);
 
-      // Size steppers (W & H)
-      const sizeBar = document.createElement("div");
-      sizeBar.className = "edit-size-bar";
+      const foot = document.createElement("div");
+      foot.className = "edit-overlay-foot";
 
-      const wStepper = document.createElement("div");
-      wStepper.className = "size-stepper";
-      const wDec = document.createElement("button");
-      wDec.type = "button";
-      wDec.title = "減少寬度";
-      wDec.textContent = "−";
-      const wVal = document.createElement("span");
-      wVal.textContent = `W:${widget.w}`;
-      const wInc = document.createElement("button");
-      wInc.type = "button";
-      wInc.title = "增加寬度";
-      wInc.textContent = "+";
+      const coordChip = document.createElement("span");
+      coordChip.className = "edit-coord-chip";
+      coordChip.textContent = `X${widget.x} Y${widget.y} ${widget.w}×${widget.h}`;
 
-      wDec.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (widget.w > 1 && callbacks.onResizeWidget) {
-          callbacks.onResizeWidget(widget.id, widget.w - 1, widget.h);
+      const resizeBtn = document.createElement("button");
+      resizeBtn.type = "button";
+      resizeBtn.className = "resize-handle";
+      resizeBtn.title = "拖拉調整尺寸";
+      resizeBtn.setAttribute("aria-label", `拖拉調整 ${title} 尺寸`);
+      resizeBtn.innerHTML = SVG_RESIZE;
+      resizeBtn.addEventListener("pointerdown", (e) => beginPointerResize(e, card, widget));
+
+      foot.append(coordChip, resizeBtn);
+      overlay.appendChild(foot);
+
+      overlay.addEventListener("pointerdown", (e) => beginPointerMove(e, card, widget));
+      overlay.addEventListener("keydown", (e) => {
+        if (!editMode || e.target !== overlay) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setSelectedId(widget.id);
+          if (callbacks.onSelectWidget) callbacks.onSelectWidget(widget.id);
         }
       });
-      wInc.addEventListener("click", (e) => {
+      overlay.addEventListener("dblclick", (e) => {
+        if (!editMode || e.target.closest("button")) return;
         e.stopPropagation();
-        if (widget.w < maxCols && callbacks.onResizeWidget) {
-          callbacks.onResizeWidget(widget.id, widget.w + 1, widget.h);
-        }
+        if (callbacks.onEditWidget) callbacks.onEditWidget(widget.id);
       });
-      wStepper.append(wDec, wVal, wInc);
-
-      const hStepper = document.createElement("div");
-      hStepper.className = "size-stepper";
-      const hDec = document.createElement("button");
-      hDec.type = "button";
-      hDec.title = "減少高度";
-      hDec.textContent = "−";
-      const hVal = document.createElement("span");
-      hVal.textContent = `H:${widget.h}`;
-      const hInc = document.createElement("button");
-      hInc.type = "button";
-      hInc.title = "增加高度";
-      hInc.textContent = "+";
-
-      hDec.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (widget.h > 1 && callbacks.onResizeWidget) {
-          callbacks.onResizeWidget(widget.id, widget.w, widget.h - 1);
-        }
-      });
-      hInc.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (widget.h < 12 && callbacks.onResizeWidget) {
-          callbacks.onResizeWidget(widget.id, widget.w, widget.h + 1);
-        }
-      });
-      hStepper.append(hDec, hVal, hInc);
-
-      sizeBar.append(wStepper, hStepper);
-      overlay.appendChild(sizeBar);
 
       return overlay;
     }
 
-    function attachDragHandlers(card, widgetId) {
-      card.addEventListener("dragstart", (e) => {
-        if (!editMode) {
-          e.preventDefault();
-          return;
-        }
-        draggedId = widgetId;
-        card.classList.add("dragging");
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", widgetId);
+    function renderEmptyState() {
+      const box = document.createElement("div");
+      box.className = "grid-empty-state";
+      box.innerHTML = `
+        <h2>桌面尚未放置元件</h2>
+        <p>你可以新增內建方塊（搜尋列、時鐘、相簿、書籤捷徑）或沙盒自訂微元件，並自由擺放在網格任意座標。</p>
+      `;
+      const actions = document.createElement("div");
+      actions.className = "empty-state-actions";
+
+      const btnAdd = document.createElement("button");
+      btnAdd.type = "button";
+      btnAdd.className = "btn btn-primary";
+      btnAdd.textContent = "新增元件";
+      btnAdd.addEventListener("click", () => {
+        if (callbacks.onOpenAdd) callbacks.onOpenAdd();
       });
 
-      card.addEventListener("dragover", (e) => {
-        if (!editMode || !draggedId || draggedId === widgetId) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-        card.classList.add("drag-over");
+      const btnReset = document.createElement("button");
+      btnReset.type = "button";
+      btnReset.className = "btn btn-secondary";
+      btnReset.textContent = "恢復預設版面";
+      btnReset.addEventListener("click", () => {
+        if (callbacks.onResetDefault) callbacks.onResetDefault();
       });
 
-      card.addEventListener("dragleave", () => {
-        card.classList.remove("drag-over");
-      });
-
-      card.addEventListener("drop", (e) => {
-        if (!editMode) return;
-        e.preventDefault();
-        card.classList.remove("drag-over");
-        const sourceId = draggedId || e.dataTransfer.getData("text/plain");
-        if (sourceId && sourceId !== widgetId && callbacks.onReorderWidget) {
-          callbacks.onReorderWidget(sourceId, widgetId);
-        }
-      });
-
-      card.addEventListener("dragend", () => {
-        draggedId = null;
-        gridEl.querySelectorAll(".widget-card").forEach((el) => {
-          el.classList.remove("dragging", "drag-over");
-        });
-      });
+      actions.append(btnAdd, btnReset);
+      box.appendChild(actions);
+      gridEl.appendChild(box);
     }
 
     function render(profile) {
-      applyGridSettings(profile.settings);
+      latestProfile = profile;
+      applyAppearanceAndGrid(profile);
       gridEl.innerHTML = "";
-      const maxCols = profile.settings.cols || 16;
+
+      if (!profile.widgets || profile.widgets.length === 0) {
+        renderEmptyState();
+        return;
+      }
 
       profile.widgets.forEach((widget) => {
-        const clampedW = Math.max(1, Math.min(maxCols, widget.w || 1));
-        const clampedH = Math.max(1, Math.min(12, widget.h || 1));
+        const clampedW = Math.max(1, Math.min(currentCols, widget.w || 1));
+        const clampedH = Math.max(1, Math.min(currentRows, widget.h || 1));
+        const clampedX = Math.max(1, Math.min(currentCols - clampedW + 1, widget.x || 1));
+        const clampedY = Math.max(1, Math.min(currentRows - clampedH + 1, widget.y || 1));
 
         const card = document.createElement("article");
-        card.className = "widget-card";
+        card.className = "widget-card" + (selectedId === widget.id ? " is-selected" : "");
         card.dataset.id = widget.id;
         card.dataset.type = widget.type;
         card.dataset.w = String(clampedW);
         card.dataset.h = String(clampedH);
+        card.style.setProperty("--x", String(clampedX));
+        card.style.setProperty("--y", String(clampedY));
         card.style.setProperty("--w", String(clampedW));
         card.style.setProperty("--h", String(clampedH));
-        card.setAttribute("draggable", editMode ? "true" : "false");
 
-        const body = document.createElement("div");
-        body.className = "widget-body";
-        card.appendChild(body);
-
-        // Quick hover actions for custom micro-widgets (Share & Edit Code)
+        // Non-overlapping instrument header strip for custom micro-widgets (resolves Gate 73)
         if (widget.type === "custom-script") {
+          const title = WC.widgets.getWidgetDisplayTitle(widget);
+          const customHead = document.createElement("div");
+          customHead.className = "widget-custom-head";
+
+          const titleSpan = document.createElement("span");
+          titleSpan.className = "widget-custom-title";
+          titleSpan.textContent = title;
+
           const quickBar = document.createElement("div");
           quickBar.className = "widget-quick-actions";
 
@@ -236,7 +508,8 @@
           qEdit.type = "button";
           qEdit.className = "quick-btn";
           qEdit.title = "編輯微元件程式碼";
-          qEdit.textContent = "</>";
+          qEdit.setAttribute("aria-label", `編輯 ${title} 程式碼`);
+          qEdit.innerHTML = SVG_EDIT;
           qEdit.addEventListener("click", (e) => {
             e.stopPropagation();
             if (callbacks.onEditWidget) callbacks.onEditWidget(widget.id);
@@ -245,30 +518,48 @@
           const qShare = document.createElement("button");
           qShare.type = "button";
           qShare.className = "quick-btn";
-          qShare.title = "分享此元件 (複製 / 下載 JSON)";
-          qShare.textContent = "⤴";
+          qShare.title = "分享此元件 JSON";
+          qShare.setAttribute("aria-label", `分享 ${title} JSON`);
+          qShare.innerHTML = SVG_SHARE;
           qShare.addEventListener("click", (e) => {
             e.stopPropagation();
             if (callbacks.onShareWidget) callbacks.onShareWidget(widget.id);
           });
 
           quickBar.append(qEdit, qShare);
-          card.appendChild(quickBar);
+          customHead.append(titleSpan, quickBar);
+          card.appendChild(customHead);
         }
 
-        // Edit Mode Overlay
-        const overlay = buildEditOverlay(widget, maxCols);
+        const body = document.createElement("div");
+        body.className = "widget-body";
+        card.appendChild(body);
+
+        const overlay = buildEditOverlay(card, widget);
         card.appendChild(overlay);
 
-        // Render widget inner content
+        // Append card into live DOM BEFORE rendering widget content so timers/Shadow DOM see isConnected === true
+        gridEl.appendChild(card);
+
         WC.widgets.renderWidgetContent(body, widget, {
           onMutate: () => {
             if (callbacks.onSilentSave) callbacks.onSilentSave();
           }
         });
+      });
+    }
 
-        attachDragHandlers(card, widget.id);
-        gridEl.appendChild(card);
+    // Keep fixed-pixel grids completely still on resize; only scale CSS --cell-size in auto mode
+    let resizeTimer = null;
+    if (typeof global.addEventListener === "function") {
+      global.addEventListener("resize", () => {
+        if (!latestProfile) return;
+        const fixedCell = [56, 64, 72, 84, 96].includes(Number(latestProfile.settings && latestProfile.settings.cellSize));
+        if (fixedCell) return;
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          applyAppearanceAndGrid(latestProfile, false);
+        }, 160);
       });
     }
 
@@ -276,7 +567,10 @@
       render,
       setEditMode,
       isEditMode,
-      applyGridSettings
+      setSelectedId,
+      getDimensions,
+      applyAppearanceAndGrid,
+      fitWidgetsIntoCols
     };
   }
 

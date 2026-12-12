@@ -1,5 +1,8 @@
 /* ==========================================================================
-   WidgetCraft — Built-in Widgets (Search, Clock, Album, Shortcut)
+   WidgetCraft — Core Widget Renderer (Unified Micro-Widget Architecture)
+   Native host controls: ONLY search & shortcut.
+   All other widgets (history, clock, album, calculator, notes, pomodoro,
+   and user/AI widgets) run through the unified custom-script sandbox template.
    ========================================================================== */
 
 (function (global) {
@@ -40,6 +43,7 @@
     }
   }
 
+  // ---------- Native Primitive 1: Google / AI Dual-Mode Search Bar ----------
   function renderSearchWidget(container, widget, hooks) {
     const cfg = widget.config || {};
     let mode = cfg.mode === "ai" ? "ai" : "google";
@@ -61,7 +65,7 @@
     btnAi.type = "button";
     btnAi.className = "search-mode-btn" + (mode === "ai" ? " active" : "");
     btnAi.dataset.mode = "ai";
-    btnAi.textContent = "✦ AI";
+    btnAi.textContent = "AI 提問";
 
     switcher.appendChild(btnGoogle);
     switcher.appendChild(btnAi);
@@ -83,6 +87,7 @@
     const input = document.createElement("input");
     input.type = "text";
     input.className = "search-input";
+    input.setAttribute("aria-label", "搜尋或提問關鍵字");
     input.autocomplete = "off";
 
     const submitBtn = document.createElement("button");
@@ -95,11 +100,11 @@
       btnAi.classList.toggle("active", mode === "ai");
       aiSelect.classList.toggle("hidden", mode !== "ai");
       if (mode === "google") {
-        input.placeholder = cfg.placeholder || "在 Google 上搜尋...";
+        input.placeholder = cfg.placeholder || "在 Google 上搜尋";
         submitBtn.textContent = "搜尋";
       } else {
         const providerName = AI_PROVIDERS[aiProvider].name;
-        input.placeholder = `向 ${providerName} 提問...`;
+        input.placeholder = `向 ${providerName} 提問`;
         submitBtn.textContent = "提問";
       }
     }
@@ -136,6 +141,11 @@
           ? "https://www.google.com/search?q=" + encodeURIComponent(q)
           : AI_PROVIDERS[aiProvider].buildUrl(q);
 
+      const labelPrefix = mode === "google" ? "Google" : AI_PROVIDERS[aiProvider].name;
+      if (WC.storage && WC.storage.recordLocalHistory) {
+        WC.storage.recordLocalHistory(`${labelPrefix}：${q}`, targetUrl);
+      }
+
       if (cfg.newTab !== false) {
         global.open(targetUrl, "_blank", "noopener,noreferrer");
       } else {
@@ -152,196 +162,36 @@
     updateModeUI();
   }
 
-  function renderClockWidget(container, widget) {
-    const cfg = widget.config || {};
-    const wrap = document.createElement("div");
-    wrap.className = "w-clock";
-
-    if (cfg.label) {
-      const labelEl = document.createElement("div");
-      labelEl.className = "clock-label";
-      labelEl.textContent = cfg.label;
-      wrap.appendChild(labelEl);
-    }
-
-    const timeEl = document.createElement("div");
-    timeEl.className = "clock-time";
-    wrap.appendChild(timeEl);
-
-    const dateEl = document.createElement("div");
-    dateEl.className = "clock-date";
-    if (cfg.showDate === false) dateEl.classList.add("hidden");
-    wrap.appendChild(dateEl);
-
-    const weekdays = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
-
-    function tick() {
-      if (!wrap.isConnected) {
-        clearInterval(timer);
-        return;
-      }
-      const now = new Date();
-      let h = now.getHours();
-      let ampm = "";
-      if (cfg.use24h === false) {
-        ampm = h >= 12 ? "PM" : "AM";
-        h = h % 12 || 12;
-      }
-      const hh = String(h).padStart(2, "0");
-      const mm = String(now.getMinutes()).padStart(2, "0");
-      const ss = String(now.getSeconds()).padStart(2, "0");
-
-      timeEl.innerHTML =
-        `${hh}:${mm}` +
-        (cfg.showSeconds !== false ? `<span class="clock-sec">:${ss}</span>` : "") +
-        (ampm ? `<span class="clock-ampm">${ampm}</span>` : "");
-
-      if (cfg.showDate !== false) {
-        const y = now.getFullYear();
-        const m = now.getMonth() + 1;
-        const d = now.getDate();
-        const wd = weekdays[now.getDay()];
-        dateEl.textContent = `${y} 年 ${m} 月 ${d} 日 · ${wd}`;
-      }
-    }
-
-    container.appendChild(wrap);
-    const timer = setInterval(tick, 1000);
-    tick();
-  }
-
-  function renderAlbumWidget(container, widget) {
-    const cfg = widget.config || {};
-    const slides =
-      Array.isArray(cfg.slides) && cfg.slides.length > 0
-        ? cfg.slides
-        : WC.defaults.DEFAULT_ALBUM_SLIDES;
-    const intervalMs = Math.max(2, parseInt(cfg.intervalSec, 10) || 7) * 1000;
-
-    const wrap = document.createElement("div");
-    wrap.className = "w-album";
-
-    const imgEls = slides.map((s, idx) => {
-      const img = document.createElement("img");
-      img.className = "album-slide" + (idx === 0 ? " active" : "");
-      img.src = s.url;
-      img.alt = s.title || "Album Slide";
-      img.loading = "lazy";
-      img.addEventListener("error", () => {
-        img.src = WC.defaults.DEFAULT_ALBUM_SLIDES[idx % WC.defaults.DEFAULT_ALBUM_SLIDES.length].url;
-      });
-      wrap.appendChild(img);
-      return img;
-    });
-
-    const grad = document.createElement("div");
-    grad.className = "album-gradient";
-    wrap.appendChild(grad);
-
-    const footer = document.createElement("div");
-    footer.className = "album-footer";
-
-    const caption = document.createElement("div");
-    caption.className = "album-caption";
-    caption.textContent = slides[0].title || "";
-
-    const controls = document.createElement("div");
-    controls.className = "album-controls";
-
-    const dotsWrap = document.createElement("div");
-    dotsWrap.className = "album-dots";
-    const dotEls = slides.map((_, idx) => {
-      const d = document.createElement("span");
-      d.className = "album-dot" + (idx === 0 ? " active" : "");
-      dotsWrap.appendChild(d);
-      return d;
-    });
-
-    const prevBtn = document.createElement("button");
-    prevBtn.type = "button";
-    prevBtn.className = "album-nav-btn";
-    prevBtn.title = "上一張";
-    prevBtn.textContent = "‹";
-
-    const nextBtn = document.createElement("button");
-    nextBtn.type = "button";
-    nextBtn.className = "album-nav-btn";
-    nextBtn.title = "下一張";
-    nextBtn.textContent = "›";
-
-    controls.appendChild(dotsWrap);
-    if (slides.length > 1) {
-      controls.appendChild(prevBtn);
-      controls.appendChild(nextBtn);
-    }
-
-    footer.appendChild(caption);
-    footer.appendChild(controls);
-    wrap.appendChild(footer);
-    container.appendChild(wrap);
-
-    let current = 0;
-
-    function go(nextIdx) {
-      if (slides.length <= 1) return;
-      imgEls[current].classList.remove("active");
-      dotEls[current].classList.remove("active");
-      current = (nextIdx + slides.length) % slides.length;
-      imgEls[current].classList.add("active");
-      dotEls[current].classList.add("active");
-      caption.textContent = slides[current].title || "";
-    }
-
-    prevBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      go(current - 1);
-      resetTimer();
-    });
-
-    nextBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      go(current + 1);
-      resetTimer();
-    });
-
-    let timer = null;
-    function resetTimer() {
-      if (timer) clearInterval(timer);
-      if (slides.length > 1) {
-        timer = setInterval(() => {
-          if (!wrap.isConnected) {
-            clearInterval(timer);
-            return;
-          }
-          go(current + 1);
-        }, intervalMs);
-      }
-    }
-    resetTimer();
-  }
-
+  // ---------- Native Primitive 2: Fixed URL Shortcut ----------
   function renderShortcutWidget(container, widget) {
     const cfg = widget.config || {};
     const href = safeHttpUrl(cfg.url);
     const label = cfg.label || extractDomain(href) || "捷徑";
-    const fallbackIcon = (cfg.icon && cfg.icon.trim()) || label.slice(0, 1).toUpperCase();
+    const fallbackIcon = (cfg.icon && cfg.icon.trim()) || label.slice(0, 2).toUpperCase();
 
     const a = document.createElement("a");
     a.className = "w-shortcut";
     a.href = href;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
-    a.title = `${label}\n${href}`;
+    a.title = `${label} (${href})`;
+
+    a.addEventListener("click", () => {
+      if (WC.storage && WC.storage.recordLocalHistory) {
+        WC.storage.recordLocalHistory(label, href);
+      }
+    });
 
     const iconWrap = document.createElement("div");
     iconWrap.className = "shortcut-icon-wrap";
-    iconWrap.style.setProperty("--shortcut-color", cfg.color || "#3b72f6");
 
     const domain = extractDomain(href);
     if (cfg.useFavicon !== false && domain) {
       const img = document.createElement("img");
       img.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
       img.alt = "";
+      img.width = 18;
+      img.height = 18;
       img.addEventListener("error", () => {
         iconWrap.innerHTML = "";
         iconWrap.textContent = fallbackIcon;
@@ -366,12 +216,6 @@
       case "search":
         renderSearchWidget(container, widget, hooks);
         break;
-      case "clock":
-        renderClockWidget(container, widget);
-        break;
-      case "album":
-        renderAlbumWidget(container, widget);
-        break;
       case "shortcut":
         renderShortcutWidget(container, widget);
         break;
@@ -379,7 +223,7 @@
         WC.sandbox.mountMicroWidget(container, widget.package || {}, widget.id);
         break;
       default:
-        container.textContent = "Unknown widget type: " + widget.type;
+        container.textContent = "未知元件類型：" + widget.type;
     }
   }
 
@@ -387,10 +231,6 @@
     switch (widget.type) {
       case "search":
         return "Google / AI 搜尋列";
-      case "clock":
-        return (widget.config && widget.config.label) || "時鐘";
-      case "album":
-        return "相簿輪播";
       case "shortcut":
         return (widget.config && widget.config.label) || "網址捷徑";
       case "custom-script":

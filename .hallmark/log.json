@@ -1,0 +1,27 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "rim",
+  "axes": "dark/grotesk-sans/warm",
+  "hero": "none",
+  "nav": "single-line instrument topbar",
+  "footer": "none",
+  "imagery": "Rim orthographic telemetry plates + user custom wallpaper",
+  "photos": [],
+  "entry": "index.html",
+  "fingerprint": "app-freeform-grid-rim-drawers",
+  "sections": [
+   "topbar",
+   "edit-banner",
+   "desktop-grid",
+   "slide-over-drawers"
+  ],
+  "signature": "full-viewport freeform 2D coordinate grid with Shadow DOM micro-widgets",
+  "waived": [],
+  "prompt": "desktop browser new tab workbench with freeform unit grid, color palettes, custom background, slide-over drawers, and sandboxed micro-widgets",
+  "date": "2026-12-12"
+ }
+]

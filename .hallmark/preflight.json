@@ -1,0 +1,21 @@
+{
+  "scanned": "2026-12-12",
+  "findings": {
+    "fonts": "System UI sans + system monospace (css/style.css:35-36)",
+    "palette": "Hex/RGBA custom properties, dark default + html[data-theme='light'] (css/style.css:7-71)",
+    "motion": "CSS transitions + @keyframes toast-in, no motion library (css/style.css:243, 1506)",
+    "spacing": "Desktop unit grid 16/20 cols × 64px cell × 12px gap, ad-hoc component spacing (css/style.css:7-10)",
+    "framework": "Vanilla HTML + CSS + JS, Chrome/Edge MV3 Extension (manifest.json)"
+  },
+  "preserve": [
+    "All 58 script hooks, modal IDs, widget data attributes, and MV3 sandbox wiring",
+    "Desktop unit grid mechanics (16/20 cols, 64px cell, 12px gap, dense flow, drag-and-drop)",
+    "Dark + light theme toggle (html[data-theme])",
+    "Zero-framework static architecture (no build step, works in MV3 extension and file://)"
+  ],
+  "introduce": [
+    "Hallmark app-screen design system (dealt theme, tokens.css, base.css, Hallmark stamp)",
+    "Floor compliance (token-only colours, crisp SVG icons, focus-visible rings, reduced-motion, contrast >= 4.5:1)",
+    "Cohesive surface hierarchy replacing glassmorphism blur and ambient orbs"
+  ]
+}

@@ -1,210 +1,320 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-theme="dark">
+<html lang="zh-Hant" data-palette="rim-night">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WidgetCraft — 新分頁</title>
+  <meta name="description" content="WidgetCraft 桌面瀏覽器新分頁工作台，提供滿版自由座標網格、多色系與背景圖設定、右側抽屜管理與沙盒微元件引擎。" />
+  <title>WidgetCraft 新分頁</title>
+  <link href="https://api.fontshare.com/v2/css?f[]=switzer@400,500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <div class="ambient-bg" aria-hidden="true">
-    <div class="ambient-orb orb-1"></div>
-    <div class="ambient-orb orb-2"></div>
-    <div class="ambient-orb orb-3"></div>
-  </div>
+  <div class="wallpaper-layer" id="wallpaper-layer" aria-hidden="true"></div>
+  <div class="wallpaper-scrim" aria-hidden="true"></div>
 
-  <!-- Top Toolbar -->
+  <!-- Top Instrument Bar -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div class="brand-logo" aria-hidden="true">
-          <span></span><span></span><span></span><span></span>
-        </div>
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <rect x="2" y="2" width="8" height="8" />
+          <rect x="14" y="2" width="8" height="8" />
+          <rect x="2" y="14" width="8" height="8" />
+          <rect x="14" y="14" width="8" height="8" fill="currentColor" />
+        </svg>
         <div class="brand-text">
           <h1>WidgetCraft</h1>
-          <span class="brand-meta" id="grid-meta-badge">16 欄 × 64px 桌面網格</span>
+          <span class="brand-meta" id="grid-meta-badge">16 × 9 滿版網格</span>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <button type="button" class="btn btn-primary" id="btn-add-widget" title="新增內建方塊或自訂微元件">
-          <span class="btn-icon">+</span>
+        <button type="button" class="btn btn-primary" id="btn-add-widget" title="開啟新增元件抽屜">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M8 2.5v11M2.5 8h11" />
+          </svg>
           <span>新增元件</span>
         </button>
 
-        <button type="button" class="btn btn-secondary" id="btn-toggle-edit" title="切換排版編輯模式 (快速鍵 E)">
-          <span class="btn-icon">✎</span>
+        <button type="button" class="btn btn-secondary" id="btn-toggle-edit" title="切換自由排版編輯模式 (快速鍵 E)">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M2.5 13.5h3l7.5-7.5-3-3-7.5 7.5v3z" />
+          </svg>
           <span id="edit-btn-label">編輯排版</span>
         </button>
 
-        <button type="button" class="btn btn-secondary" id="btn-profile" title="匯出／匯入完整備份與網格設定">
-          <span class="btn-icon">⇄</span>
-          <span>備份 / 設定</span>
+        <button type="button" class="btn btn-secondary" id="btn-theme" title="開啟色系主題與背景圖抽屜">
+          <span id="theme-icon" aria-hidden="true">
+            <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+              <rect x="2" y="2" width="12" height="12" />
+              <path d="M2 11l3.5-3.5L8 10l2.5-2.5L14 11" />
+              <rect x="5" y="4.5" width="2" height="2" fill="currentColor" />
+            </svg>
+          </span>
+          <span>外觀與背景</span>
         </button>
 
-        <button type="button" class="btn btn-icon-only" id="btn-theme" title="切換深色／淺色主題" aria-label="切換主題">
-          <span id="theme-icon">☀</span>
+        <button type="button" class="btn btn-secondary" id="btn-profile" title="開啟網格與備份還原抽屜">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M3 4.5h10M3 8h10M3 11.5h10" />
+            <rect x="5" y="3.5" width="2" height="2" fill="currentColor" />
+            <rect x="9.5" y="7" width="2" height="2" fill="currentColor" />
+            <rect x="6" y="10.5" width="2" height="2" fill="currentColor" />
+          </svg>
+          <span>網格與備份</span>
         </button>
       </div>
     </div>
   </header>
 
-  <!-- Edit Mode Helper Banner -->
+  <!-- Edit Mode Action Bar (Large 36px Controls for Selected Widget) -->
   <div class="edit-banner hidden" id="edit-banner">
     <div class="edit-banner-inner">
-      <div class="edit-banner-info">
-        <span class="pulse-dot"></span>
-        <strong>排版編輯模式</strong>
-        <span>拖曳元件重新排序（自動補位）‧ 點擊 W / H 調整格數尺寸 ‧ 點擊 ⚙ 編輯內容或程式碼</span>
+      <div class="edit-banner-info" id="edit-idle-hint">
+        <span class="edit-mode-tag">自由排版模式</span>
+        <span class="edit-banner-hint">拖曳元件放到任意空格，拖拉右下角調整大小，點擊任一元件即可在上方編輯或刪除</span>
       </div>
-      <button type="button" class="btn btn-primary btn-sm" id="btn-done-edit">完成編輯</button>
+
+      <div class="selected-toolbar hidden" id="selected-toolbar">
+        <span class="selected-name" id="selected-widget-name">未選取</span>
+        <span class="coord-readout" id="selected-widget-coord">X1 Y1 1×1</span>
+
+        <div class="size-stepper" aria-label="調整寬度">
+          <button type="button" id="sel-w-dec" title="減少寬度" aria-label="減少元件寬度">−</button>
+          <span id="sel-w-val">W1</span>
+          <button type="button" id="sel-w-inc" title="增加寬度" aria-label="增加元件寬度">+</button>
+        </div>
+
+        <div class="size-stepper" aria-label="調整高度">
+          <button type="button" id="sel-h-dec" title="減少高度" aria-label="減少元件高度">−</button>
+          <span id="sel-h-val">H1</span>
+          <button type="button" id="sel-h-inc" title="增加高度" aria-label="增加元件高度">+</button>
+        </div>
+
+        <button type="button" class="btn btn-secondary btn-sm" id="sel-btn-edit">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M2.5 13.5h3l7.5-7.5-3-3-7.5 7.5v3z" />
+          </svg>
+          <span>編輯元件</span>
+        </button>
+
+        <button type="button" class="btn btn-secondary btn-sm hidden" id="sel-btn-share">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M8 2.5v7.5M5 5.5L8 2.5l3 3M3 10.5v3h10v-3" />
+          </svg>
+          <span>分享 JSON</span>
+        </button>
+
+        <button type="button" class="btn btn-danger-ghost btn-sm" id="sel-btn-delete">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5v8.5h6v-8.5" />
+          </svg>
+          <span>刪除元件</span>
+        </button>
+      </div>
+
+      <div class="edit-banner-right">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-done-edit">完成排版</button>
+      </div>
     </div>
   </div>
 
-  <!-- Main Desktop Unit Grid Workspace -->
-  <main class="workspace">
+  <!-- Full-Viewport Freeform Desktop Grid Canvas -->
+  <main class="workspace" id="main">
     <div class="grid-stage" id="grid-stage">
-      <div class="desktop-grid" id="desktop-grid" role="region" aria-label="桌面單位網格"></div>
+      <div class="grid-guides" id="grid-guides" aria-hidden="true"></div>
+      <div class="desktop-grid" id="desktop-grid" role="region" aria-label="桌面自由座標網格"></div>
     </div>
   </main>
 
-  <!-- Modal 1: Add / Import Widget -->
+  <!-- Drawer 1: Add / Install Widget -->
   <div class="modal-backdrop hidden" id="modal-add" role="dialog" aria-modal="true" aria-labelledby="modal-add-title">
-    <div class="modal modal-lg">
+    <div class="drawer-panel drawer-lg">
       <div class="modal-header">
         <h2 id="modal-add-title">新增方塊與微元件</h2>
-        <button type="button" class="modal-close" data-close-modal="modal-add" aria-label="關閉">✕</button>
+        <button type="button" class="modal-close" data-close-modal="modal-add" aria-label="關閉抽屜">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+          </svg>
+        </button>
       </div>
       <div class="modal-tabs" role="tablist">
-        <button type="button" class="tab-btn active" data-tab="tab-builtin">內建方塊</button>
-        <button type="button" class="tab-btn" data-tab="tab-custom-new">自訂微元件</button>
-        <button type="button" class="tab-btn" data-tab="tab-custom-import">貼上 / 匯入微元件 JSON</button>
+        <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-tab="tab-builtin">內建元件</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="tab-custom-new">自訂微元件庫</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="tab-custom-import">匯入微元件 JSON</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-tab="tab-ai-prompt">AI 製作 Prompt</button>
       </div>
       <div class="modal-body">
-        <!-- Built-in Tab -->
+        <!-- Built-in Tab: Native Navigation (Search & Shortcut) + Official Open-Source Micro-Widgets -->
         <div class="tab-panel active" id="tab-builtin">
+          <p class="panel-desc">所有內建工具除搜尋列與連結捷徑外，皆以統一的 <code>custom-script</code> 微元件模板實作，加入桌面後可直接打開程式碼自由改寫與分享。</p>
           <div class="catalog-grid">
             <div class="catalog-card" data-add-builtin="search">
-              <div class="catalog-icon">🔍</div>
-              <div class="catalog-info">
-                <h3>Google / AI 雙模搜尋列</h3>
-                <p>一鍵切換 Google 搜尋與 AI 快速發問（ChatGPT、Gemini、Claude、Perplexity）。</p>
-                <span class="size-tag">預設 8 × 1</span>
+              <div class="catalog-lead">
+                <div class="catalog-icon" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <circle cx="7" cy="7" r="4.5" />
+                    <path d="M10.5 10.5L14 14" />
+                  </svg>
+                </div>
+                <div class="catalog-info">
+                  <h3>Google / AI 雙模搜尋列</h3>
+                  <p>一鍵切換 Google 搜尋與 AI 快速提問（ChatGPT、Gemini、Claude、Perplexity）。</p>
+                  <span class="size-tag">基礎元件 · 預設 8 × 1</span>
+                </div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm">加入桌面</button>
-            </div>
-
-            <div class="catalog-card" data-add-builtin="clock">
-              <div class="catalog-icon">🕒</div>
-              <div class="catalog-info">
-                <h3>桌面時鐘</h3>
-                <p>即時顯示時間、星期與日期，支援 24/12 小時制與秒數切換。</p>
-                <span class="size-tag">預設 3 × 2</span>
+              <div class="catalog-actions">
+                <button type="button" class="btn btn-primary btn-sm">加入桌面</button>
               </div>
-              <button type="button" class="btn btn-primary btn-sm">加入桌面</button>
-            </div>
-
-            <div class="catalog-card" data-add-builtin="album">
-              <div class="catalog-icon">🖼</div>
-              <div class="catalog-info">
-                <h3>相簿造景輪播</h3>
-                <p>大面積圖片輪播方塊，可自訂圖片網址、標題與自動切換秒數。</p>
-                <span class="size-tag">預設 5 × 4</span>
-              </div>
-              <button type="button" class="btn btn-primary btn-sm">加入桌面</button>
             </div>
 
             <div class="catalog-card" data-add-builtin="shortcut">
-              <div class="catalog-icon">🔖</div>
-              <div class="catalog-info">
-                <h3>固定網址捷徑</h3>
-                <p>精準 1 × 1 常駐書籤方塊，自動抓取網站圖示或自訂 Emoji 與顏色。</p>
-                <span class="size-tag">預設 1 × 1</span>
+              <div class="catalog-lead">
+                <div class="catalog-icon" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <path d="M4 2.5h8v11l-4-2.5-4 2.5v-11z" />
+                  </svg>
+                </div>
+                <div class="catalog-info">
+                  <h3>固定網址捷徑</h3>
+                  <p>精準 1 × 1 常駐書籤方塊，自動抓取網站圖示或自訂縮寫文字。</p>
+                  <span class="size-tag">基礎元件 · 預設 1 × 1</span>
+                </div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm">加入桌面</button>
+              <div class="catalog-actions">
+                <button type="button" class="btn btn-primary btn-sm">加入桌面</button>
+              </div>
             </div>
           </div>
+
+          <div class="library-bar section-spacer">
+            <span class="library-bar-title">內建開放原始碼微元件（統一模板，可直接修改程式碼）</span>
+          </div>
+          <div class="catalog-grid" id="builtin-micro-list"></div>
         </div>
 
-        <!-- Custom Templates Tab -->
+        <!-- Custom Micro-Widget Library Tab (Permanent Blank Entry + Dynamic Deletable Library) -->
         <div class="tab-panel" id="tab-custom-new">
-          <p class="panel-desc">所有自訂微元件皆運行於獨立的 <code>Shadow DOM</code> 與隔離 <code>storage</code> 沙盒中，樣式與邏輯絕不影響主畫面。</p>
+          <p class="panel-desc">管理你自己的微元件庫：匯入或收錄的自訂微元件皆列於此，可隨時增刪、分享或重複加入桌面。</p>
+          <div class="pinned-entry" id="pinned-custom-entry"></div>
+          <div class="library-bar">
+            <span class="library-bar-title">我的微元件清單（可隨匯入增加或移除）</span>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-reset-library">填入官方範本</button>
+          </div>
           <div class="catalog-grid" id="custom-template-list"></div>
         </div>
 
-        <!-- Import Shareable Widget JSON Tab -->
+        <!-- Import Shareable Widget JSON or AI 4-Block Output Tab -->
         <div class="tab-panel" id="tab-custom-import">
-          <p class="panel-desc">貼上他人分享的單一微元件 JSON（<code>widgetType: "custom-script"</code>），或上傳 <code>.widget.json</code> 檔案即可立即安裝。</p>
+          <p class="panel-desc">直接貼上 <strong>AI 回覆的完整內容</strong>（支援 <code>meta / html / css / js</code> 四段區塊，免手動跳脫引號），或貼上標準 <code>.widget.json</code> 即可自動解析、檢查語法並安裝。</p>
           <div class="form-group">
             <div class="label-row">
-              <label for="import-widget-json">微元件 JSON 內容</label>
+              <label for="import-widget-json">微元件匯入內容（四段區塊或標準格式）</label>
               <label class="btn btn-secondary btn-xs file-btn">
                 載入 .json 檔案
                 <input type="file" id="import-widget-file" accept=".json,application/json" hidden />
               </label>
             </div>
-            <textarea id="import-widget-json" class="code-textarea" rows="10" placeholder='{
-  "widgetType": "custom-script",
-  "meta": {
-    "name": "極簡工程計算機",
-    "author": "YourName",
-    "version": "1.0",
-    "defaultSize": { "w": 3, "h": 4 }
-  },
-  "html": "...",
-  "css": "...",
-  "js": "..."
-}'></textarea>
+            <textarea id="import-widget-json" class="code-textarea" rows="10" placeholder='可直接整段貼上 AI 回覆的 ```meta / ```html / ```css / ```js 區塊，或貼上標準 Shareable Widget JSON。'></textarea>
           </div>
-          <div class="validation-box hidden" id="import-widget-feedback"></div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="import-save-to-library" checked />
+            <span>同時收錄至「自訂微元件庫」，方便日後重複加入桌面</span>
+          </label>
+          <div class="validation-box hidden" id="import-widget-feedback" aria-live="polite"></div>
           <div class="modal-inline-actions">
             <button type="button" class="btn btn-secondary" id="btn-validate-widget-json">驗證格式</button>
+            <button type="button" class="btn btn-secondary" id="btn-save-library-only">僅收錄到清單</button>
             <button type="button" class="btn btn-primary" id="btn-install-widget-json">安裝到桌面</button>
           </div>
         </div>
+
+        <!-- AI Prompt Generator Tab -->
+        <div class="tab-panel" id="tab-ai-prompt">
+          <p class="panel-desc">輸入功能需求與格數後複製以下 Prompt 交給 ChatGPT、Claude 或 Gemini。Prompt 已改用免跳脫的四段區塊格式，直接整段複製 AI 回覆貼回「匯入微元件 JSON」即可安裝。</p>
+          <div class="form-group">
+            <label for="ai-prompt-goal">描述你想製作的微元件功能</label>
+            <input type="text" id="ai-prompt-goal" placeholder="例如：台幣 / 美金 / 日圓即時換算器、每日喝水紀錄器、倒數日曆" />
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="ai-prompt-w">建議寬度格數 (W)</label>
+              <input type="number" id="ai-prompt-w" min="1" max="16" value="3" />
+            </div>
+            <div class="form-group">
+              <label for="ai-prompt-h">建議高度格數 (H)</label>
+              <input type="number" id="ai-prompt-h" min="1" max="12" value="4" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="ai-prompt-output">產出的 AI 規格 Prompt（可直接複製）</label>
+            <textarea id="ai-prompt-output" class="code-textarea" rows="12" readonly></textarea>
+          </div>
+          <div class="modal-inline-actions">
+            <button type="button" class="btn btn-secondary" id="btn-go-import-tab">前往匯入 JSON</button>
+            <button type="button" class="btn btn-primary" id="btn-copy-ai-prompt">複製 AI Prompt</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal 2: Built-in Widget Config -->
+  <!-- Drawer 2: Built-in Widget Config -->
   <div class="modal-backdrop hidden" id="modal-widget-config" role="dialog" aria-modal="true" aria-labelledby="modal-config-title">
-    <div class="modal modal-md">
+    <div class="drawer-panel drawer-md">
       <div class="modal-header">
         <h2 id="modal-config-title">編輯元件設定</h2>
-        <button type="button" class="modal-close" data-close-modal="modal-widget-config" aria-label="關閉">✕</button>
+        <button type="button" class="modal-close" data-close-modal="modal-widget-config" aria-label="關閉抽屜">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+          </svg>
+        </button>
       </div>
       <form id="widget-config-form" class="modal-body">
         <div id="widget-config-fields"></div>
-        <div class="form-row-2 size-fieldset">
+        <div class="form-row-4 size-fieldset">
           <div class="form-group">
-            <label for="cfg-w">寬度格數 (W)</label>
+            <label for="cfg-x">欄座標 (X)</label>
+            <input type="number" id="cfg-x" min="1" max="20" required />
+          </div>
+          <div class="form-group">
+            <label for="cfg-y">列座標 (Y)</label>
+            <input type="number" id="cfg-y" min="1" max="12" required />
+          </div>
+          <div class="form-group">
+            <label for="cfg-w">寬度 (W)</label>
             <input type="number" id="cfg-w" min="1" max="20" required />
           </div>
           <div class="form-group">
-            <label for="cfg-h">高度格數 (H)</label>
+            <label for="cfg-h">高度 (H)</label>
             <input type="number" id="cfg-h" min="1" max="12" required />
           </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-danger-ghost" id="btn-config-delete">刪除此元件</button>
-          <div class="footer-right">
-            <button type="button" class="btn btn-secondary" data-close-modal="modal-widget-config">取消</button>
-            <button type="submit" class="btn btn-primary">儲存設定</button>
-          </div>
-        </div>
       </form>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger-ghost" id="btn-config-delete">刪除此元件</button>
+        <div class="footer-right">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-widget-config">取消</button>
+          <button type="submit" form="widget-config-form" class="btn btn-primary">儲存設定</button>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- Modal 3: Custom Micro-Widget Code Editor -->
+  <!-- Drawer 3: Custom Micro-Widget Code Editor -->
   <div class="modal-backdrop hidden" id="modal-code-editor" role="dialog" aria-modal="true" aria-labelledby="modal-editor-title">
-    <div class="modal modal-xl">
+    <div class="drawer-panel drawer-xl">
       <div class="modal-header">
         <div class="modal-title-group">
           <h2 id="modal-editor-title">自訂微元件編輯器</h2>
-          <span class="badge">Shadow DOM Sandbox</span>
+          <span class="badge">Shadow DOM 沙盒</span>
         </div>
-        <button type="button" class="modal-close" data-close-modal="modal-code-editor" aria-label="關閉">✕</button>
+        <button type="button" class="modal-close" data-close-modal="modal-code-editor" aria-label="關閉抽屜">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+          </svg>
+        </button>
       </div>
       <div class="modal-body editor-layout">
         <div class="editor-left">
@@ -235,30 +345,31 @@
             <button type="button" class="code-tab active" data-code-tab="html">HTML</button>
             <button type="button" class="code-tab" data-code-tab="css">CSS</button>
             <button type="button" class="code-tab" data-code-tab="js">JavaScript</button>
-            <span class="sandbox-hint">可用參數：<code>root</code> (ShadowRoot)、<code>storage</code> (.get / .set / .remove / .clear)</span>
+            <span class="sandbox-hint">可用參數：<code>root</code>、<code>storage</code>、<code>host</code></span>
           </div>
 
           <div class="code-editors">
-            <textarea id="ed-html" class="code-textarea active" spellcheck="false" placeholder="<div>...</div>"></textarea>
-            <textarea id="ed-css" class="code-textarea" spellcheck="false" placeholder=":host { display: block; height: 100%; }"></textarea>
-            <textarea id="ed-js" class="code-textarea" spellcheck="false" placeholder="const el = root.querySelector('...');"></textarea>
+            <textarea id="ed-html" class="code-textarea active" spellcheck="false" aria-label="HTML 程式碼" placeholder="<div>...</div>"></textarea>
+            <textarea id="ed-css" class="code-textarea" spellcheck="false" aria-label="CSS 程式碼" placeholder=":host { display: block; height: 100%; }"></textarea>
+            <textarea id="ed-js" class="code-textarea" spellcheck="false" aria-label="JavaScript 程式碼" placeholder="const el = root.querySelector('...');"></textarea>
           </div>
         </div>
 
         <div class="editor-right">
           <div class="preview-header">
             <span>即時沙盒預覽 <small id="preview-size-label"></small></span>
-            <button type="button" class="btn btn-secondary btn-xs" id="btn-run-preview">▶ 重新執行</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-run-preview">重新執行</button>
           </div>
           <div class="preview-stage">
             <div class="preview-frame" id="editor-preview-host"></div>
           </div>
-          <div class="preview-error hidden" id="editor-preview-error"></div>
+          <div class="preview-error hidden" id="editor-preview-error" aria-live="polite"></div>
         </div>
       </div>
       <div class="modal-footer">
         <div class="footer-left">
-          <button type="button" class="btn btn-secondary" id="btn-editor-share">⤴ 分享此元件 JSON</button>
+          <button type="button" class="btn btn-secondary" id="btn-editor-save-lib">收錄至微元件庫</button>
+          <button type="button" class="btn btn-secondary" id="btn-editor-share">分享此元件 JSON</button>
           <button type="button" class="btn btn-danger-ghost" id="btn-editor-delete">刪除此元件</button>
         </div>
         <div class="footer-right">
@@ -269,80 +380,192 @@
     </div>
   </div>
 
-  <!-- Modal 4: Share Single Micro-Widget -->
+  <!-- Drawer 4: Share Single Micro-Widget -->
   <div class="modal-backdrop hidden" id="modal-share-widget" role="dialog" aria-modal="true" aria-labelledby="modal-share-title">
-    <div class="modal modal-md">
+    <div class="drawer-panel drawer-md">
       <div class="modal-header">
         <h2 id="modal-share-title">分享自訂微元件</h2>
-        <button type="button" class="modal-close" data-close-modal="modal-share-widget" aria-label="關閉">✕</button>
+        <button type="button" class="modal-close" data-close-modal="modal-share-widget" aria-label="關閉抽屜">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+          </svg>
+        </button>
       </div>
       <div class="modal-body">
-        <p class="panel-desc" id="share-widget-summary">以下為可獨立分享的標準微元件 JSON，可複製給他人或存成檔案。</p>
-        <textarea id="share-widget-output" class="code-textarea" rows="12" readonly></textarea>
+        <p class="panel-desc" id="share-widget-summary">以下為可獨立分享的標準微元件 JSON，可複製給他人或下載成檔案。</p>
+        <textarea id="share-widget-output" class="code-textarea" rows="16" readonly aria-label="微元件 JSON 輸出"></textarea>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" id="btn-download-widget-json">下載 .widget.json</button>
         <div class="footer-right">
-          <button type="button" class="btn btn-primary" id="btn-copy-widget-json">複製 JSON 到剪貼簿</button>
+          <button type="button" class="btn btn-primary" id="btn-copy-widget-json">複製 JSON</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal 5: Profile Backup / Restore & Settings -->
+  <!-- Drawer 5: Appearance (Palettes & Wallpaper), Grid Ratio & Backup -->
   <div class="modal-backdrop hidden" id="modal-profile" role="dialog" aria-modal="true" aria-labelledby="modal-profile-title">
-    <div class="modal modal-md">
+    <div class="drawer-panel drawer-md">
       <div class="modal-header">
-        <h2 id="modal-profile-title">設定與備份還原</h2>
-        <button type="button" class="modal-close" data-close-modal="modal-profile" aria-label="關閉">✕</button>
+        <h2 id="modal-profile-title">外觀、網格與備份</h2>
+        <button type="button" class="modal-close" data-close-modal="modal-profile" aria-label="關閉抽屜">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-profile-tab="ptab-appearance">色系與背景圖</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-profile-tab="ptab-grid">畫面比例與網格</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-profile-tab="ptab-backup">備份與還原</button>
       </div>
       <div class="modal-body">
-        <section class="settings-section">
-          <h3>桌面單位網格設定</h3>
-          <div class="form-row-2">
+        <!-- Profile Tab 1: Palettes & Custom Wallpaper -->
+        <div class="tab-panel active" id="ptab-appearance">
+          <section class="settings-section">
+            <h3>選擇色系主題</h3>
+            <p class="panel-desc">精準調校的高對比色系，涵蓋深色儀表板與暖紙風格。</p>
+            <div class="palette-grid" id="palette-grid">
+              <button type="button" class="palette-card" data-palette-pick="rim-night">
+                <span class="palette-swatch" data-swatch="rim-night" aria-hidden="true"><span class="sw-bg"></span><span class="sw-ac"></span></span>
+                <span class="palette-meta">
+                  <span class="palette-name">夜幕暖橘</span>
+                  <span class="palette-note">Rim 預設暗底</span>
+                </span>
+              </button>
+              <button type="button" class="palette-card" data-palette-pick="rim-station">
+                <span class="palette-swatch" data-swatch="rim-station" aria-hidden="true"><span class="sw-bg"></span><span class="sw-ac"></span></span>
+                <span class="palette-meta">
+                  <span class="palette-name">深海測站</span>
+                  <span class="palette-note">深藍底與冰藍訊號</span>
+                </span>
+              </button>
+              <button type="button" class="palette-card" data-palette-pick="slate-pine">
+                <span class="palette-swatch" data-swatch="slate-pine" aria-hidden="true"><span class="sw-bg"></span><span class="sw-ac"></span></span>
+                <span class="palette-meta">
+                  <span class="palette-name">松林石板</span>
+                  <span class="palette-note">深墨綠與鼠尾草綠</span>
+                </span>
+              </button>
+              <button type="button" class="palette-card" data-palette-pick="furrow-paper">
+                <span class="palette-swatch" data-swatch="furrow-paper" aria-hidden="true"><span class="sw-bg"></span><span class="sw-ac"></span></span>
+                <span class="palette-meta">
+                  <span class="palette-name">暖紙墨黑</span>
+                  <span class="palette-note">原色紙底與橘紅訊號</span>
+                </span>
+              </button>
+              <button type="button" class="palette-card" data-palette-pick="stone-draft">
+                <span class="palette-swatch" data-swatch="stone-draft" aria-hidden="true"><span class="sw-bg"></span><span class="sw-ac"></span></span>
+                <span class="palette-meta">
+                  <span class="palette-name">石板製圖</span>
+                  <span class="palette-note">冷灰石底與鈷藍訊號</span>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <h3>自訂背景圖片</h3>
+            <p class="panel-desc">可填入圖片網址，或直接從本機選取桌布圖片（自動壓縮存入本機 <code>localStorage</code>）。</p>
             <div class="form-group">
-              <label for="setting-cols">固定欄數</label>
-              <select id="setting-cols">
-                <option value="16">16 欄（標準桌面 1204px）</option>
-                <option value="20">20 欄（寬螢幕高密度 1508px）</option>
+              <label for="bg-image-url">背景圖片網址</label>
+              <input type="url" id="bg-image-url" placeholder="https://example.com/wallpaper.jpg" />
+            </div>
+            <div class="wallpaper-actions form-group">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-apply-bg-url">套用網址</button>
+              <label class="btn btn-secondary btn-sm file-btn">
+                上傳本機圖片
+                <input type="file" id="bg-image-file" accept="image/*" hidden />
+              </label>
+              <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-clear-bg">清除背景圖</button>
+            </div>
+
+            <div class="form-group">
+              <label for="bg-scrim-range">背景遮罩濃度（提升元件可讀性）</label>
+              <div class="range-row">
+                <input type="range" id="bg-scrim-range" min="0" max="85" step="5" value="45" />
+                <span class="range-val" id="bg-scrim-val">45%</span>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="surface-alpha-range">元件底面不透明度（搭配背景圖微調）</label>
+              <div class="range-row">
+                <input type="range" id="surface-alpha-range" min="65" max="100" step="5" value="100" />
+                <span class="range-val" id="surface-alpha-val">100%</span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Profile Tab 2: Viewport Aspect Ratio, Square Cell Size & Grid Density -->
+        <div class="tab-panel" id="ptab-grid">
+          <section class="settings-section">
+            <h3>正方形單位網格與畫面比例</h3>
+            <p class="panel-desc" id="viewport-ratio-readout">偵測中</p>
+            <div class="form-group">
+              <label for="setting-cell-size">單一正方格尺寸（寬 = 高）</label>
+              <select id="setting-cell-size">
+                <option value="auto">依欄數自動放大填滿畫面（推薦）</option>
+                <option value="56">固定 56px × 56px</option>
+                <option value="64">固定 64px × 64px</option>
+                <option value="72">固定 72px × 72px</option>
+                <option value="84">固定 84px × 84px</option>
+                <option value="96">固定 96px × 96px</option>
               </select>
             </div>
-            <div class="form-group">
-              <label for="setting-cell">單一單位尺寸</label>
-              <select id="setting-cell">
-                <option value="56">56px × 56px（緊湊）</option>
-                <option value="64">64px × 64px（標準推薦）</option>
-                <option value="72">72px × 72px（大尺寸）</option>
-              </select>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="setting-cols">指定欄數（自動放大模式用）</label>
+                <select id="setting-cols">
+                  <option value="12">12 欄（超大格）</option>
+                  <option value="16">16 欄（標準桌面推薦）</option>
+                  <option value="20">20 欄（高密度寬螢幕）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="setting-cell">網格列數 (H)</label>
+                <select id="setting-cell">
+                  <option value="auto">依視窗高度自動填滿（推薦）</option>
+                  <option value="8">至少 8 列</option>
+                  <option value="9">至少 9 列</option>
+                  <option value="10">至少 10 列</option>
+                  <option value="12">至少 12 列</option>
+                </select>
+              </div>
             </div>
-          </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-save-grid-settings">套用網格設定</button>
-        </section>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-save-grid-settings">套用網格設定</button>
+          </section>
+        </div>
 
-        <section class="settings-section">
-          <h3>完整設定組合匯出（Backup）</h3>
-          <p class="panel-desc">將桌面網格配置、所有書籤捷徑、相簿清單、已安裝的自訂微元件程式碼與元件儲存資料打包成單一 <code>startpage-backup-YYYYMMDD.json</code>。</p>
-          <button type="button" class="btn btn-primary" id="btn-export-profile">⬇ 匯出完整設定檔</button>
-        </section>
+        <!-- Profile Tab 3: Backup & Restore -->
+        <div class="tab-panel" id="ptab-backup">
+          <section class="settings-section">
+            <h3>匯出完整設定檔</h3>
+            <p class="panel-desc">將所有元件座標、書籤、相簿、色系背景與自訂微元件程式碼打包為 <code>startpage-backup-YYYYMMDD.json</code>。</p>
+            <button type="button" class="btn btn-primary" id="btn-export-profile">匯出完整設定檔</button>
+          </section>
 
-        <section class="settings-section">
-          <h3>完整設定組合匯入（Restore）</h3>
-          <p class="panel-desc">選取備份 <code>.json</code> 檔案，系統會先驗證結構完整性，確認無誤後覆蓋本地 <code>localStorage</code> 並立即重新渲染桌面。</p>
-          <div class="import-dropzone" id="profile-dropzone">
-            <label class="btn btn-secondary file-btn">
-              選擇備份 .json 檔案
-              <input type="file" id="import-profile-file" accept=".json,application/json" hidden />
-            </label>
-            <span class="dropzone-hint">或將 startpage-backup-*.json 拖曳至此</span>
-          </div>
-          <div class="validation-box hidden" id="import-profile-feedback"></div>
-        </section>
+          <section class="settings-section">
+            <h3>匯入備份並還原</h3>
+            <p class="panel-desc">選取備份 <code>.json</code> 檔案，驗證格式無誤後將覆蓋本地設定並立即重新渲染桌面。</p>
+            <div class="import-dropzone" id="profile-dropzone">
+              <label class="btn btn-secondary file-btn">
+                選擇備份 .json 檔案
+                <input type="file" id="import-profile-file" accept=".json,application/json" hidden />
+              </label>
+              <span class="dropzone-hint">或將 startpage-backup-*.json 拖曳至此</span>
+            </div>
+            <div class="validation-box hidden" id="import-profile-feedback" aria-live="polite"></div>
+          </section>
 
-        <section class="settings-section danger-zone">
-          <h3>重設桌面</h3>
-          <p class="panel-desc">清除目前的本地配置並恢復為 WidgetCraft 預設示範版面（包含範例工程計算機）。</p>
-          <button type="button" class="btn btn-danger-ghost" id="btn-reset-default">重設為預設版面</button>
-        </section>
+          <section class="settings-section">
+            <h3>重設桌面版面</h3>
+            <p class="panel-desc">清除目前的本地配置並恢復為 WidgetCraft 預設示範版面（包含範例工程計算機與便條紙）。</p>
+            <button type="button" class="btn btn-danger-ghost" id="btn-reset-default">重設為預設版面</button>
+          </section>
+        </div>
       </div>
     </div>
   </div>
@@ -350,7 +573,7 @@
   <!-- Toast Container -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <!-- Scripts (Zero Framework Vanilla JS, works on both GitHub Pages & file://) -->
+  <!-- Scripts (Zero Framework Vanilla JS, works in MV3 Extension & file://) -->
   <script src="js/defaults.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/sandbox.js"></script>

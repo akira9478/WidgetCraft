@@ -1,11 +1,24 @@
 /* ==========================================================================
-   WidgetCraft — MV3 Sandboxed Iframe Runner (Shadow DOM + Storage Sync)
+   WidgetCraft — MV3 Sandboxed Iframe Runner (Shadow DOM + Storage, Theme & Host RPC)
    Runs inside sandbox.html when loaded as a Chrome/Edge MV3 Extension.
    ========================================================================== */
 
 (function () {
   const mountEl = document.getElementById("mount");
   let activeToken = null;
+  let reqSeq = 0;
+  const pendingCalls = new Map();
+  const historyListeners = new Set();
+
+  function applyTokens(tokens) {
+    if (!tokens || typeof tokens !== "object") return;
+    const rootStyle = document.documentElement.style;
+    Object.keys(tokens).forEach((prop) => {
+      if (prop.startsWith("--") && typeof tokens[prop] === "string") {
+        rootStyle.setProperty(prop, tokens[prop]);
+      }
+    });
+  }
 
   function createSyncedStorage(initialData, token) {
     let data = initialData && typeof initialData === "object"
@@ -40,17 +53,52 @@
     };
   }
 
+  function createBridgedHostApi(token) {
+    function callHost(method, args) {
+      return new Promise((resolve, reject) => {
+        const reqId = "rpc-" + ++reqSeq;
+        pendingCalls.set(reqId, { resolve, reject });
+        try {
+          window.parent.postMessage(
+            { type: "wc-host-call", token, reqId, method, args: args || [] },
+            "*"
+          );
+        } catch (err) {
+          pendingCalls.delete(reqId);
+          reject(err);
+        }
+      });
+    }
+
+    return {
+      getHistory(query, maxResults) {
+        return callHost("getHistory", [query || "", maxResults || 25]);
+      },
+      clearLocalHistory() {
+        return callHost("clearLocalHistory", []);
+      },
+      onHistoryChange(callback) {
+        if (typeof callback !== "function") return () => {};
+        historyListeners.add(callback);
+        return () => historyListeners.delete(callback);
+      }
+    };
+  }
+
   function mountWidget(msg) {
     activeToken = msg.token;
+    historyListeners.clear();
+    applyTokens(msg.tokens);
+
     const pkg = msg.pkg || {};
     const suppressInlineError = Boolean(msg.suppressInlineError);
 
     mountEl.innerHTML = "";
-    const host = document.createElement("div");
-    host.className = "sandbox-host";
-    mountEl.appendChild(host);
+    const hostEl = document.createElement("div");
+    hostEl.className = "sandbox-host";
+    mountEl.appendChild(hostEl);
 
-    const shadow = host.attachShadow({ mode: "open" });
+    const shadow = hostEl.attachShadow({ mode: "open" });
 
     const styleEl = document.createElement("style");
     styleEl.textContent =
@@ -65,12 +113,13 @@
     shadow.appendChild(wrapper);
 
     const storageApi = createSyncedStorage(msg.initialStorage, activeToken);
+    const hostApi = createBridgedHostApi(activeToken);
     const jsCode = (pkg.js || "").trim();
     if (!jsCode) return;
 
     try {
-      const runner = new Function("root", "storage", jsCode);
-      runner(shadow, storageApi);
+      const runner = new Function("root", "storage", "host", jsCode);
+      runner(shadow, storageApi, hostApi);
     } catch (err) {
       const errMsg = err && err.message ? err.message : String(err);
       try {
@@ -94,10 +143,23 @@
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "wc-mount") {
       mountWidget(msg);
+    } else if (msg.type === "wc-tokens") {
+      applyTokens(msg.tokens);
+    } else if (msg.type === "wc-history-updated") {
+      historyListeners.forEach((cb) => {
+        try {
+          cb();
+        } catch {}
+      });
+    } else if (msg.type === "wc-host-reply" && msg.reqId) {
+      const pending = pendingCalls.get(msg.reqId);
+      if (!pending) return;
+      pendingCalls.delete(msg.reqId);
+      if (msg.error) pending.reject(new Error(msg.error));
+      else pending.resolve(msg.result);
     }
   });
 
-  // Notify parent that the sandbox frame is ready to receive widget code
   try {
     window.parent.postMessage({ type: "wc-sandbox-ready" }, "*");
   } catch {}

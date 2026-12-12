@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WidgetCraft — Application Controller, Modals, Editor & Share/Backup Flows
+   WidgetCraft — Application Controller (Drawers, Freeform Grid & Appearance)
    ========================================================================== */
 
 (function (global) {
@@ -8,12 +8,13 @@
   let profile = null;
   let gridEngine = null;
 
-  // Active editing state
+  let selectedWidgetId = null;
   let editingWidgetId = null;
   let editorWidgetId = null;
   let sharingWidgetId = null;
+  let lastFocusedBeforeDrawer = null;
 
-  // ---------- Toast Utility ----------
+  // ---------- Toast Utility (For Errors & Invisible Effects like Copy/Export) ----------
   function showToast(message, type) {
     const container = document.getElementById("toast-container");
     const el = document.createElement("div");
@@ -22,24 +23,40 @@
     container.appendChild(el);
     setTimeout(() => {
       el.style.opacity = "0";
-      el.style.transition = "opacity 0.25s ease";
-      setTimeout(() => el.remove(), 260);
+      el.style.transition = "opacity 220ms cubic-bezier(0.16, 1, 0.3, 1)";
+      setTimeout(() => el.remove(), 240);
     }, 2800);
   }
 
-  // ---------- Modal Helpers ----------
+  // ---------- Drawer Helpers (With Focus Move & Restore) ----------
   function openModal(id) {
     const el = document.getElementById(id);
-    if (el) el.classList.remove("hidden");
+    if (!el) return;
+    if (!hasOpenModal()) {
+      lastFocusedBeforeDrawer = document.activeElement;
+    }
+    el.classList.remove("hidden");
+    const firstFocusable = el.querySelector("button, input:not([type='hidden']), select, textarea");
+    if (firstFocusable && typeof firstFocusable.focus === "function") {
+      firstFocusable.focus();
+    }
   }
 
   function closeModal(id) {
     const el = document.getElementById(id);
     if (el) el.classList.add("hidden");
+    if (!hasOpenModal() && lastFocusedBeforeDrawer && typeof lastFocusedBeforeDrawer.focus === "function") {
+      lastFocusedBeforeDrawer.focus();
+      lastFocusedBeforeDrawer = null;
+    }
   }
 
   function closeAllModals() {
     document.querySelectorAll(".modal-backdrop").forEach((m) => m.classList.add("hidden"));
+    if (lastFocusedBeforeDrawer && typeof lastFocusedBeforeDrawer.focus === "function") {
+      lastFocusedBeforeDrawer.focus();
+      lastFocusedBeforeDrawer = null;
+    }
   }
 
   function hasOpenModal() {
@@ -50,46 +67,94 @@
   function persistAndRender() {
     WC.storage.saveProfile(profile);
     gridEngine.render(profile);
-    updateThemeIcon();
+    syncSelectedToolbar();
   }
 
   function findWidget(id) {
     return profile.widgets.find((w) => w.id === id) || null;
   }
 
-  function updateThemeIcon() {
-    const icon = document.getElementById("theme-icon");
-    if (!icon) return;
-    icon.textContent = profile.settings.theme === "light" ? "☾" : "☀";
+  function selectWidget(id) {
+    selectedWidgetId = id || null;
+    gridEngine.setSelectedId(selectedWidgetId);
+    syncSelectedToolbar();
+  }
+
+  function syncSelectedToolbar() {
+    const idleEl = document.getElementById("edit-idle-hint");
+    const barEl = document.getElementById("selected-toolbar");
+    if (!idleEl || !barEl) return;
+
+    const w = selectedWidgetId ? findWidget(selectedWidgetId) : null;
+    if (!gridEngine || !gridEngine.isEditMode() || !w) {
+      idleEl.classList.remove("hidden");
+      barEl.classList.add("hidden");
+      return;
+    }
+
+    idleEl.classList.add("hidden");
+    barEl.classList.remove("hidden");
+
+    const dims = gridEngine.getDimensions();
+    document.getElementById("selected-widget-name").textContent = WC.widgets.getWidgetDisplayTitle(w);
+    document.getElementById("selected-widget-coord").textContent = `X${w.x} Y${w.y} ${w.w}×${w.h}`;
+    document.getElementById("sel-w-val").textContent = `W${w.w}`;
+    document.getElementById("sel-h-val").textContent = `H${w.h}`;
+
+    document.getElementById("sel-w-dec").disabled = w.w <= 1;
+    document.getElementById("sel-w-inc").disabled =
+      w.x + w.w > dims.cols ||
+      !WC.storage.isPlacementValid(profile.widgets, { x: w.x, y: w.y, w: w.w + 1, h: w.h }, dims.cols, dims.rows, w.id);
+
+    document.getElementById("sel-h-dec").disabled = w.h <= 1;
+    document.getElementById("sel-h-inc").disabled =
+      w.y + w.h > dims.rows ||
+      !WC.storage.isPlacementValid(profile.widgets, { x: w.x, y: w.y, w: w.w, h: w.h + 1 }, dims.cols, dims.rows, w.id);
+
+    document.getElementById("sel-btn-share").classList.toggle("hidden", w.type !== "custom-script");
   }
 
   function toggleEditMode(forceState) {
     const next = typeof forceState === "boolean" ? forceState : !gridEngine.isEditMode();
     gridEngine.setEditMode(next);
+    if (!next) selectedWidgetId = null;
+
     const btn = document.getElementById("btn-toggle-edit");
     const label = document.getElementById("edit-btn-label");
     const banner = document.getElementById("edit-banner");
     btn.classList.toggle("active-edit", next);
-    label.textContent = next ? "完成編輯" : "編輯排版";
+    label.textContent = next ? "完成排版" : "編輯排版";
     banner.classList.toggle("hidden", !next);
+    syncSelectedToolbar();
   }
 
-  function reorderWidgets(sourceId, targetId) {
-    const fromIdx = profile.widgets.findIndex((w) => w.id === sourceId);
-    const toIdx = profile.widgets.findIndex((w) => w.id === targetId);
-    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
-
-    const [moved] = profile.widgets.splice(fromIdx, 1);
-    profile.widgets.splice(toIdx, 0, moved);
+  function moveWidget(widgetId, newX, newY) {
+    const w = findWidget(widgetId);
+    if (!w) return;
+    const dims = gridEngine.getDimensions();
+    const candidate = { x: newX, y: newY, w: w.w, h: w.h };
+    if (!WC.storage.isPlacementValid(profile.widgets, candidate, dims.cols, dims.rows, w.id)) {
+      showToast("目標位置與其他元件重疊", "error");
+      return;
+    }
+    w.x = newX;
+    w.y = newY;
     persistAndRender();
   }
 
   function resizeWidget(widgetId, newW, newH) {
     const w = findWidget(widgetId);
     if (!w) return;
-    const maxCols = profile.settings.cols || 16;
-    w.w = Math.max(1, Math.min(maxCols, newW));
-    w.h = Math.max(1, Math.min(12, newH));
+    const dims = gridEngine.getDimensions();
+    const safeW = Math.max(1, Math.min(dims.cols - w.x + 1, newW));
+    const safeH = Math.max(1, Math.min(dims.rows - w.y + 1, newH));
+    const candidate = { x: w.x, y: w.y, w: safeW, h: safeH };
+    if (!WC.storage.isPlacementValid(profile.widgets, candidate, dims.cols, dims.rows, w.id)) {
+      showToast("調整後的尺寸與相鄰元件重疊", "error");
+      return;
+    }
+    w.w = safeW;
+    w.h = safeH;
     if (w.type === "custom-script" && w.package && w.package.meta) {
       w.package.meta.defaultSize = { w: w.w, h: w.h };
     }
@@ -106,62 +171,48 @@
     if (w.type === "custom-script") {
       WC.storage.removeWidgetStorage(widgetId);
     }
+    if (selectedWidgetId === widgetId) {
+      selectedWidgetId = null;
+    }
     persistAndRender();
-    showToast(`已刪除「${title}」`, "info");
   }
 
-  // ---------- Add Built-in & Custom Widgets ----------
+  // ---------- Add Built-in Primitives (Search & Shortcut Only) ----------
   function addBuiltInWidget(type) {
+    const dims = gridEngine.getDimensions();
     let widget = null;
+
     if (type === "search") {
+      const w = Math.min(8, dims.cols);
+      const slot = WC.storage.findFreeSlot(profile.widgets, w, 1, dims.cols, dims.rows);
       widget = {
         id: WC.storage.generateId("w-search"),
         type: "search",
-        w: Math.min(8, profile.settings.cols),
+        x: slot.x,
+        y: slot.y,
+        w,
         h: 1,
         config: {
           mode: "google",
           aiProvider: "chatgpt",
-          placeholder: "輸入關鍵字搜尋，或切換 AI 快速提問...",
+          placeholder: "輸入關鍵字搜尋，或切換 AI 引擎提問",
           newTab: true
         }
       };
-    } else if (type === "clock") {
-      widget = {
-        id: WC.storage.generateId("w-clock"),
-        type: "clock",
-        w: 3,
-        h: 2,
-        config: {
-          label: "LOCAL TIME",
-          use24h: true,
-          showSeconds: true,
-          showDate: true
-        }
-      };
-    } else if (type === "album") {
-      widget = {
-        id: WC.storage.generateId("w-album"),
-        type: "album",
-        w: 5,
-        h: 4,
-        config: {
-          intervalSec: 7,
-          slides: JSON.parse(JSON.stringify(WC.defaults.DEFAULT_ALBUM_SLIDES))
-        }
-      };
     } else if (type === "shortcut") {
+      const slot = WC.storage.findFreeSlot(profile.widgets, 1, 1, dims.cols, dims.rows);
       widget = {
         id: WC.storage.generateId("s"),
         type: "shortcut",
+        x: slot.x,
+        y: slot.y,
         w: 1,
         h: 1,
         config: {
           label: "新捷徑",
           url: "https://github.com",
-          icon: "★",
-          useFavicon: true,
-          color: "#3b72f6"
+          icon: "LK",
+          useFavicon: true
         }
       };
     }
@@ -170,7 +221,6 @@
     profile.widgets.push(widget);
     persistAndRender();
     closeModal("modal-add");
-    showToast(`已新增「${WC.widgets.getWidgetDisplayTitle(widget)}」`, "success");
 
     if (type === "shortcut") {
       openBuiltInConfigModal(widget.id);
@@ -185,19 +235,24 @@
     }
 
     const cleanPkg = validated.package;
-    const maxCols = profile.settings.cols || 16;
+    const dims = gridEngine.getDimensions();
+    const w = Math.min(dims.cols, cleanPkg.meta.defaultSize.w);
+    const h = Math.min(dims.rows, cleanPkg.meta.defaultSize.h);
+    const slot = WC.storage.findFreeSlot(profile.widgets, w, h, dims.cols, dims.rows);
+
     const widget = {
       id: WC.storage.generateId("w-custom"),
       type: "custom-script",
-      w: Math.min(maxCols, cleanPkg.meta.defaultSize.w),
-      h: Math.min(12, cleanPkg.meta.defaultSize.h),
+      x: slot.x,
+      y: slot.y,
+      w,
+      h,
       package: cleanPkg
     };
 
     profile.widgets.push(widget);
     persistAndRender();
     closeModal("modal-add");
-    showToast(`已安裝微元件「${cleanPkg.meta.name}」`, "success");
 
     if (openEditorAfter) {
       openCodeEditorModal(widget.id);
@@ -205,32 +260,113 @@
     return widget;
   }
 
-  function renderCustomTemplatesCatalog() {
-    const list = document.getElementById("custom-template-list");
-    list.innerHTML = "";
+  function renderBuiltInMicroCatalog() {
+    const host = document.getElementById("builtin-micro-list");
+    if (!host) return;
+    host.innerHTML = "";
     WC.defaults.CUSTOM_TEMPLATES.forEach((tpl) => {
       const card = document.createElement("div");
       card.className = "catalog-card";
+      const ds = (tpl.package.meta && tpl.package.meta.defaultSize) || { w: 3, h: 3 };
 
-      const ds = tpl.package.meta.defaultSize;
       card.innerHTML = `
-        <div class="catalog-icon">${tpl.icon}</div>
-        <div class="catalog-info">
-          <h3>${escapeHtml(tpl.package.meta.name)}</h3>
-          <p>${escapeHtml(tpl.summary)}</p>
-          <span class="size-tag">預設 ${ds.w} × ${ds.h}</span>
+        <div class="catalog-lead">
+          <div class="catalog-icon" aria-hidden="true"><span>${escapeHtml(tpl.code || "JS")}</span></div>
+          <div class="catalog-info">
+            <h3>${escapeHtml(tpl.package.meta.name)}</h3>
+            <p>${escapeHtml(tpl.summary || "")}</p>
+            <span class="size-tag">開源微元件 · 預設 ${ds.w} × ${ds.h}</span>
+          </div>
         </div>
       `;
 
       const actions = document.createElement("div");
-      actions.style.display = "flex";
-      actions.style.gap = "6px";
-      actions.style.marginTop = "auto";
+      actions.className = "catalog-actions";
 
       const btnAdd = document.createElement("button");
       btnAdd.type = "button";
       btnAdd.className = "btn btn-primary btn-sm";
-      btnAdd.textContent = "立即加入";
+      btnAdd.textContent = "加入桌面";
+      btnAdd.addEventListener("click", () => {
+        installCustomPackage(JSON.parse(JSON.stringify(tpl.package)), false);
+      });
+
+      const btnEdit = document.createElement("button");
+      btnEdit.type = "button";
+      btnEdit.className = "btn btn-secondary btn-sm";
+      btnEdit.textContent = "改原始碼";
+      btnEdit.addEventListener("click", () => {
+        installCustomPackage(JSON.parse(JSON.stringify(tpl.package)), true);
+      });
+
+      actions.append(btnAdd, btnEdit);
+      card.appendChild(actions);
+      host.appendChild(card);
+    });
+  }
+
+  function renderCustomTemplatesCatalog() {
+    renderBuiltInMicroCatalog();
+    // 1. Render permanent pinned entry (cannot be deleted)
+    const pinnedHost = document.getElementById("pinned-custom-entry");
+    if (pinnedHost) {
+      const blank = WC.defaults.BLANK_CUSTOM_TEMPLATE;
+      pinnedHost.innerHTML = `
+        <div class="catalog-card">
+          <div class="catalog-lead">
+            <div class="catalog-icon" aria-hidden="true"><span>${escapeHtml(blank.code)}</span></div>
+            <div class="catalog-info">
+              <h3>建立空白自訂微元件（常駐）</h3>
+              <p>${escapeHtml(blank.summary)}</p>
+              <span class="size-tag">預設 ${blank.package.meta.defaultSize.w} × ${blank.package.meta.defaultSize.h}</span>
+            </div>
+          </div>
+          <div class="catalog-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-create-blank-custom">建立並編輯</button>
+          </div>
+        </div>
+      `;
+      pinnedHost.querySelector("#btn-create-blank-custom").addEventListener("click", () => {
+        installCustomPackage(JSON.parse(JSON.stringify(blank.package)), true);
+      });
+    }
+
+    // 2. Render dynamic user library (grows on import/save, items can be deleted)
+    const list = document.getElementById("custom-template-list");
+    list.innerHTML = "";
+    const items = WC.storage.loadCustomLibrary();
+
+    if (items.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "panel-desc";
+      empty.textContent = "目前微元件庫為空。可由上方「建立空白自訂微元件」、從「匯入微元件 JSON」收錄，或點擊「恢復預設清單」。";
+      list.appendChild(empty);
+      return;
+    }
+
+    items.forEach((tpl) => {
+      const card = document.createElement("div");
+      card.className = "catalog-card";
+
+      const ds = (tpl.package.meta && tpl.package.meta.defaultSize) || { w: 3, h: 3 };
+      card.innerHTML = `
+        <div class="catalog-lead">
+          <div class="catalog-icon" aria-hidden="true"><span>${escapeHtml(tpl.code || "JS")}</span></div>
+          <div class="catalog-info">
+            <h3>${escapeHtml(tpl.package.meta.name)}</h3>
+            <p>${escapeHtml(tpl.summary || "")}</p>
+            <span class="size-tag">預設 ${ds.w} × ${ds.h}</span>
+          </div>
+        </div>
+      `;
+
+      const actions = document.createElement("div");
+      actions.className = "catalog-actions";
+
+      const btnAdd = document.createElement("button");
+      btnAdd.type = "button";
+      btnAdd.className = "btn btn-primary btn-sm";
+      btnAdd.textContent = "加入";
       btnAdd.addEventListener("click", () => {
         installCustomPackage(JSON.parse(JSON.stringify(tpl.package)), false);
       });
@@ -238,18 +374,59 @@
       const btnAddEdit = document.createElement("button");
       btnAddEdit.type = "button";
       btnAddEdit.className = "btn btn-secondary btn-sm";
-      btnAddEdit.textContent = "加入並編輯";
+      btnAddEdit.textContent = "編輯";
       btnAddEdit.addEventListener("click", () => {
         installCustomPackage(JSON.parse(JSON.stringify(tpl.package)), true);
       });
 
-      actions.append(btnAdd, btnAddEdit);
+      const btnShare = document.createElement("button");
+      btnShare.type = "button";
+      btnShare.className = "btn btn-secondary btn-sm";
+      btnShare.textContent = "分享";
+      btnShare.addEventListener("click", () => {
+        openShareWidgetModal(null, JSON.parse(JSON.stringify(tpl.package)));
+      });
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn btn-danger-ghost btn-sm";
+      btnDel.textContent = "移除";
+      btnDel.title = "從微元件庫移除（不影響桌面已放置的元件）";
+      btnDel.addEventListener("click", () => {
+        WC.storage.removeFromCustomLibrary(tpl.id);
+        renderCustomTemplatesCatalog();
+      });
+
+      actions.append(btnAdd, btnAddEdit, btnShare, btnDel);
       card.appendChild(actions);
       list.appendChild(card);
     });
   }
 
-  // ---------- Built-in Widget Config Modal ----------
+  function refreshAiPromptOutput() {
+    const goal = document.getElementById("ai-prompt-goal").value;
+    const w = document.getElementById("ai-prompt-w").value;
+    const h = document.getElementById("ai-prompt-h").value;
+    document.getElementById("ai-prompt-output").value = WC.defaults.buildAiWidgetPrompt(goal, w, h);
+  }
+
+  function switchAddTab(tabId) {
+    document.querySelectorAll("#modal-add .tab-btn").forEach((b) => {
+      const isSelected = b.dataset.tab === tabId;
+      b.classList.toggle("active", isSelected);
+      b.setAttribute("aria-selected", String(isSelected));
+    });
+    document.querySelectorAll("#modal-add .tab-panel").forEach((p) => {
+      p.classList.toggle("active", p.id === tabId);
+    });
+    if (tabId === "tab-ai-prompt") {
+      refreshAiPromptOutput();
+    } else if (tabId === "tab-custom-new") {
+      renderCustomTemplatesCatalog();
+    }
+  }
+
+  // ---------- Built-in Widget Config Drawer ----------
   function openWidgetEditor(widgetId) {
     const w = findWidget(widgetId);
     if (!w) return;
@@ -265,13 +442,24 @@
     if (!w) return;
     editingWidgetId = widgetId;
 
+    const dims = gridEngine.getDimensions();
     const titleEl = document.getElementById("modal-config-title");
     const fieldsEl = document.getElementById("widget-config-fields");
+
+    titleEl.textContent = "編輯元件：" + WC.widgets.getWidgetDisplayTitle(w);
+
+    const cfgX = document.getElementById("cfg-x");
+    const cfgY = document.getElementById("cfg-y");
     const cfgW = document.getElementById("cfg-w");
     const cfgH = document.getElementById("cfg-h");
 
-    titleEl.textContent = "編輯元件：" + WC.widgets.getWidgetDisplayTitle(w);
-    cfgW.max = String(profile.settings.cols || 16);
+    cfgX.max = String(dims.cols);
+    cfgY.max = String(dims.rows);
+    cfgW.max = String(dims.cols);
+    cfgH.max = String(dims.rows);
+
+    cfgX.value = String(w.x);
+    cfgY.value = String(w.y);
     cfgW.value = String(w.w);
     cfgH.value = String(w.h);
     fieldsEl.innerHTML = "";
@@ -288,38 +476,13 @@
           <label for="f-url">目標網址 (URL)</label>
           <input type="url" id="f-url" value="${escapeAttr(cfg.url || "https://")}" placeholder="https://example.com" required />
         </div>
-        <div class="form-row-2">
-          <div class="form-group">
-            <label for="f-icon">備用圖示 / Emoji / 文字</label>
-            <input type="text" id="f-icon" value="${escapeAttr(cfg.icon || "")}" maxlength="4" />
-          </div>
-          <div class="form-group">
-            <label for="f-color">圖示底色</label>
-            <input type="color" id="f-color" value="${escapeAttr(cfg.color || "#3b72f6")}" style="height:36px;padding:2px;" />
-          </div>
+        <div class="form-group">
+          <label for="f-icon">備用縮寫文字（2 字內，無圖示時顯示）</label>
+          <input type="text" id="f-icon" value="${escapeAttr(cfg.icon || "")}" maxlength="3" />
         </div>
         <label class="checkbox-row">
           <input type="checkbox" id="f-favicon" ${cfg.useFavicon !== false ? "checked" : ""} />
-          <span>自動抓取網站 Favicon（無法載入時自動切換備用圖示）</span>
-        </label>
-      `;
-    } else if (w.type === "clock") {
-      fieldsEl.innerHTML = `
-        <div class="form-group">
-          <label for="f-clock-label">上方小標題（可留空）</label>
-          <input type="text" id="f-clock-label" value="${escapeAttr(cfg.label || "")}" />
-        </div>
-        <label class="checkbox-row">
-          <input type="checkbox" id="f-clock-24h" ${cfg.use24h !== false ? "checked" : ""} />
-          <span>使用 24 小時制</span>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" id="f-clock-sec" ${cfg.showSeconds !== false ? "checked" : ""} />
-          <span>顯示秒數</span>
-        </label>
-        <label class="checkbox-row">
-          <input type="checkbox" id="f-clock-date" ${cfg.showDate !== false ? "checked" : ""} />
-          <span>顯示日期與星期</span>
+          <span>自動抓取網站 Favicon（無法載入時顯示縮寫文字）</span>
         </label>
       `;
     } else if (w.type === "search") {
@@ -333,7 +496,7 @@
             <label for="f-search-mode">預設搜尋模式</label>
             <select id="f-search-mode">
               <option value="google" ${cfg.mode !== "ai" ? "selected" : ""}>Google 搜尋</option>
-              <option value="ai" ${cfg.mode === "ai" ? "selected" : ""}>AI 快捷提問</option>
+              <option value="ai" ${cfg.mode === "ai" ? "selected" : ""}>AI 提問</option>
             </select>
           </div>
           <div class="form-group">
@@ -350,38 +513,6 @@
           <span>於新分頁開啟結果</span>
         </label>
       `;
-    } else if (w.type === "album") {
-      fieldsEl.innerHTML = `
-        <div class="form-group">
-          <label for="f-album-sec">輪播間隔秒數</label>
-          <input type="number" id="f-album-sec" min="2" max="120" value="${escapeAttr(cfg.intervalSec || 7)}" />
-        </div>
-        <div class="form-group">
-          <div class="label-row">
-            <label>相簿圖片清單（標題 / 圖片網址）</label>
-            <button type="button" class="btn btn-secondary btn-xs" id="btn-add-slide">+ 新增圖片</button>
-          </div>
-          <div id="album-slides-editor"></div>
-        </div>
-      `;
-
-      const slidesHost = document.getElementById("album-slides-editor");
-      const currentSlides = Array.isArray(cfg.slides) ? cfg.slides : [];
-
-      function appendSlideRow(title, url) {
-        const row = document.createElement("div");
-        row.className = "slide-item-row";
-        row.innerHTML = `
-          <input type="text" class="sl-title" placeholder="圖片標題" value="${escapeAttr(title || "")}" />
-          <input type="text" class="sl-url" placeholder="https://... 或 data:image/..." value="${escapeAttr(url || "")}" />
-          <button type="button" class="btn btn-danger-ghost btn-xs sl-del" title="移除">✕</button>
-        `;
-        row.querySelector(".sl-del").addEventListener("click", () => row.remove());
-        slidesHost.appendChild(row);
-      }
-
-      currentSlides.forEach((s) => appendSlideRow(s.title, s.url));
-      document.getElementById("btn-add-slide").addEventListener("click", () => appendSlideRow("", ""));
     }
 
     openModal("modal-widget-config");
@@ -392,24 +523,28 @@
     const w = findWidget(editingWidgetId);
     if (!w) return;
 
-    const maxCols = profile.settings.cols || 16;
-    w.w = Math.max(1, Math.min(maxCols, parseInt(document.getElementById("cfg-w").value, 10) || w.w));
-    w.h = Math.max(1, Math.min(12, parseInt(document.getElementById("cfg-h").value, 10) || w.h));
+    const dims = gridEngine.getDimensions();
+    const nextX = Math.max(1, Math.min(dims.cols, parseInt(document.getElementById("cfg-x").value, 10) || w.x));
+    const nextY = Math.max(1, Math.min(dims.rows, parseInt(document.getElementById("cfg-y").value, 10) || w.y));
+    const nextW = Math.max(1, Math.min(dims.cols, parseInt(document.getElementById("cfg-w").value, 10) || w.w));
+    const nextH = Math.max(1, Math.min(dims.rows, parseInt(document.getElementById("cfg-h").value, 10) || w.h));
+
+    if (!WC.storage.isPlacementValid(profile.widgets, { x: nextX, y: nextY, w: nextW, h: nextH }, dims.cols, dims.rows, w.id)) {
+      showToast("指定的座標與尺寸超出邊界或與其他元件重疊", "error");
+      return;
+    }
+
+    w.x = nextX;
+    w.y = nextY;
+    w.w = nextW;
+    w.h = nextH;
 
     if (w.type === "shortcut") {
       w.config = {
         label: document.getElementById("f-label").value.trim() || "捷徑",
         url: WC.widgets.safeHttpUrl(document.getElementById("f-url").value),
-        icon: document.getElementById("f-icon").value.trim() || "★",
-        color: document.getElementById("f-color").value || "#3b72f6",
+        icon: document.getElementById("f-icon").value.trim() || "LK",
         useFavicon: document.getElementById("f-favicon").checked
-      };
-    } else if (w.type === "clock") {
-      w.config = {
-        label: document.getElementById("f-clock-label").value.trim(),
-        use24h: document.getElementById("f-clock-24h").checked,
-        showSeconds: document.getElementById("f-clock-sec").checked,
-        showDate: document.getElementById("f-clock-date").checked
       };
     } else if (w.type === "search") {
       w.config = {
@@ -418,36 +553,25 @@
         placeholder: document.getElementById("f-search-ph").value.trim(),
         newTab: document.getElementById("f-search-newtab").checked
       };
-    } else if (w.type === "album") {
-      const rows = document.querySelectorAll("#album-slides-editor .slide-item-row");
-      const slides = [];
-      rows.forEach((row) => {
-        const title = row.querySelector(".sl-title").value.trim();
-        const url = row.querySelector(".sl-url").value.trim();
-        if (url) slides.push({ title: title || "相簿圖片", url });
-      });
-      w.config = {
-        intervalSec: Math.max(2, parseInt(document.getElementById("f-album-sec").value, 10) || 7),
-        slides: slides.length > 0 ? slides : JSON.parse(JSON.stringify(WC.defaults.DEFAULT_ALBUM_SLIDES))
-      };
     }
 
     persistAndRender();
     closeModal("modal-widget-config");
-    showToast("元件設定已儲存", "success");
   }
 
-  // ---------- Custom Micro-Widget Code Editor Modal ----------
+  // ---------- Custom Micro-Widget Code Editor Drawer ----------
   function openCodeEditorModal(widgetId) {
     const w = findWidget(widgetId);
     if (!w || w.type !== "custom-script") return;
     editorWidgetId = widgetId;
 
+    const dims = gridEngine.getDimensions();
     const pkg = WC.sandbox.toShareablePackage(w);
     document.getElementById("ed-name").value = pkg.meta.name;
     document.getElementById("ed-author").value = pkg.meta.author;
     document.getElementById("ed-version").value = pkg.meta.version;
-    document.getElementById("ed-w").max = String(profile.settings.cols || 16);
+    document.getElementById("ed-w").max = String(dims.cols);
+    document.getElementById("ed-h").max = String(dims.rows);
     document.getElementById("ed-w").value = String(w.w);
     document.getElementById("ed-h").value = String(w.h);
     document.getElementById("ed-html").value = pkg.html;
@@ -459,9 +583,9 @@
   }
 
   function getEditorDraftPackage() {
-    const maxCols = profile.settings.cols || 16;
-    const w = Math.max(1, Math.min(maxCols, parseInt(document.getElementById("ed-w").value, 10) || 3));
-    const h = Math.max(1, Math.min(12, parseInt(document.getElementById("ed-h").value, 10) || 3));
+    const dims = gridEngine.getDimensions();
+    const w = Math.max(1, Math.min(dims.cols, parseInt(document.getElementById("ed-w").value, 10) || 3));
+    const h = Math.max(1, Math.min(dims.rows, parseInt(document.getElementById("ed-h").value, 10) || 3));
     return {
       widgetType: "custom-script",
       meta: {
@@ -478,10 +602,11 @@
 
   function runEditorPreview() {
     const pkg = getEditorDraftPackage();
-    const cell = profile.settings.cellSize || 64;
-    const gap = profile.settings.gap || 12;
-    const pxW = pkg.meta.defaultSize.w * cell + (pkg.meta.defaultSize.w - 1) * gap;
-    const pxH = pkg.meta.defaultSize.h * cell + (pkg.meta.defaultSize.h - 1) * gap;
+    const dims = gridEngine.getDimensions();
+    const cell = dims.cellSize || 72;
+    const gap = profile.settings.gap || 8;
+    const pxW = Math.min(340, pkg.meta.defaultSize.w * cell + (pkg.meta.defaultSize.w - 1) * gap);
+    const pxH = Math.min(420, pkg.meta.defaultSize.h * cell + (pkg.meta.defaultSize.h - 1) * gap);
 
     const previewHost = document.getElementById("editor-preview-host");
     const sizeLabel = document.getElementById("preview-size-label");
@@ -489,7 +614,7 @@
 
     previewHost.style.width = pxW + "px";
     previewHost.style.height = pxH + "px";
-    sizeLabel.textContent = `(${pkg.meta.defaultSize.w}×${pkg.meta.defaultSize.h} · ${pxW}×${pxH}px)`;
+    sizeLabel.textContent = `(${pkg.meta.defaultSize.w}×${pkg.meta.defaultSize.h})`;
     errEl.classList.add("hidden");
     errEl.textContent = "";
 
@@ -505,16 +630,24 @@
   function saveEditorChanges() {
     const w = findWidget(editorWidgetId);
     if (!w) return;
+    const dims = gridEngine.getDimensions();
     const pkg = getEditorDraftPackage();
-    w.w = pkg.meta.defaultSize.w;
-    w.h = pkg.meta.defaultSize.h;
+    const nextW = pkg.meta.defaultSize.w;
+    const nextH = pkg.meta.defaultSize.h;
+
+    if (!WC.storage.isPlacementValid(profile.widgets, { x: w.x, y: w.y, w: nextW, h: nextH }, dims.cols, dims.rows, w.id)) {
+      showToast("調整後的微元件尺寸會與其他元件重疊，請縮小尺寸或先移動位置", "error");
+      return;
+    }
+
+    w.w = nextW;
+    w.h = nextH;
     w.package = pkg;
     persistAndRender();
     closeModal("modal-code-editor");
-    showToast(`已更新微元件「${pkg.meta.name}」`, "success");
   }
 
-  // ---------- Share Single Micro-Widget Modal ----------
+  // ---------- Share Single Micro-Widget Drawer ----------
   function openShareWidgetModal(widgetId, overridePackage) {
     let pkg = overridePackage || null;
     if (!pkg) {
@@ -526,7 +659,7 @@
 
     const out = document.getElementById("share-widget-output");
     const summary = document.getElementById("share-widget-summary");
-    summary.textContent = `元件「${pkg.meta.name}」v${pkg.meta.version}（建議尺寸 ${pkg.meta.defaultSize.w}×${pkg.meta.defaultSize.h}）— 可複製貼上或下載為 .widget.json 分享給他人。`;
+    summary.textContent = `元件「${pkg.meta.name}」v${pkg.meta.version}（建議尺寸 ${pkg.meta.defaultSize.w}×${pkg.meta.defaultSize.h}），可複製代碼或下載成 .widget.json 分享給他人。`;
     out.value = JSON.stringify(pkg, null, 2);
     out.dataset.filename = WC.sandbox.getWidgetFilename(pkg);
     openModal("modal-share-widget");
@@ -574,14 +707,95 @@
     return res.package;
   }
 
-  // ---------- Profile Backup / Restore & Settings Modal ----------
-  function openProfileModal() {
-    document.getElementById("setting-cols").value = String(profile.settings.cols || 16);
-    document.getElementById("setting-cell").value = String(profile.settings.cellSize || 64);
+  // ---------- Appearance, Grid Ratio & Backup Drawer ----------
+  function switchProfileTab(tabId) {
+    document.querySelectorAll("[data-profile-tab]").forEach((btn) => {
+      const isSelected = btn.dataset.profileTab === tabId;
+      btn.classList.toggle("active", isSelected);
+      btn.setAttribute("aria-selected", String(isSelected));
+    });
+    document.querySelectorAll("#modal-profile .tab-panel").forEach((panel) => {
+      panel.classList.toggle("active", panel.id === tabId);
+    });
+  }
+
+  function syncAppearanceDrawerFields() {
+    const s = profile.settings;
+    document.querySelectorAll("[data-palette-pick]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.palettePick === s.palette);
+    });
+
+    const urlInput = document.getElementById("bg-image-url");
+    urlInput.value = s.bgImage && !s.bgImage.startsWith("data:") ? s.bgImage : "";
+
+    const scrimEl = document.getElementById("bg-scrim-range");
+    scrimEl.value = String(s.bgScrim ?? 45);
+    document.getElementById("bg-scrim-val").textContent = `${scrimEl.value}%`;
+
+    const alphaEl = document.getElementById("surface-alpha-range");
+    alphaEl.value = String(s.surfaceAlpha ?? 100);
+    document.getElementById("surface-alpha-val").textContent = `${alphaEl.value}%`;
+
+    const cellSizeSelect = document.getElementById("setting-cell-size");
+    const colsSelect = document.getElementById("setting-cols");
+    const rowsSelect = document.getElementById("setting-cell");
+
+    cellSizeSelect.value = String(s.cellSize || "auto");
+    colsSelect.value = String(s.cols || 16);
+    colsSelect.disabled = cellSizeSelect.value !== "auto";
+    rowsSelect.value = String(s.rowsMode || "auto");
+
+    const dims = gridEngine.getDimensions();
+    document.getElementById("viewport-ratio-readout").textContent =
+      `視窗 ${global.innerWidth} × ${global.innerHeight}，已自動填滿為 ${dims.cols} × ${dims.rows} 正方格（每格 ${dims.cellSize} × ${dims.cellSize}px）。`;
+  }
+
+  function openProfileModal(defaultTab) {
+    syncAppearanceDrawerFields();
     const fb = document.getElementById("import-profile-feedback");
     fb.className = "validation-box hidden";
     fb.textContent = "";
+    switchProfileTab(defaultTab || "ptab-grid");
     openModal("modal-profile");
+  }
+
+  // Compress local wallpaper file via canvas so it fits comfortably inside localStorage
+  function handleLocalWallpaperUpload(file) {
+    if (!file || !file.type.startsWith("image/")) {
+      showToast("請選擇有效的圖片檔案", "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 1920;
+        const maxH = 1200;
+        const scale = Math.min(1, maxW / img.width, maxH / img.height);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressed = canvas.toDataURL("image/jpeg", 0.82);
+
+        profile.settings.bgImage = compressed;
+        if (profile.settings.surfaceAlpha === 100) {
+          profile.settings.surfaceAlpha = 88;
+        }
+        const saved = WC.storage.saveProfile(profile);
+        if (!saved) {
+          showToast("圖片容量超過瀏覽器本地儲存上限，請改用較小圖片或圖片網址", "error");
+          profile.settings.bgImage = "";
+          return;
+        }
+        gridEngine.applyAppearanceAndGrid(profile);
+        syncAppearanceDrawerFields();
+      };
+      img.onerror = () => showToast("無法載入選取的圖片檔案", "error");
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
   }
 
   function handleImportProfileFile(file) {
@@ -604,7 +818,7 @@
         );
         if (!confirmed) {
           fb.className = "validation-box ok";
-          fb.textContent = "已驗證備份檔，但使用者取消了還原。";
+          fb.textContent = "已驗證備份檔，使用者取消了還原。";
           return;
         }
         profile = check.profile;
@@ -612,10 +826,12 @@
         if (check.widgetStorage) {
           WC.storage.restoreAllWidgetStorage(check.widgetStorage);
         }
+        if (check.customLibrary) {
+          WC.storage.saveCustomLibrary(check.customLibrary);
+        }
         gridEngine.render(profile);
-        updateThemeIcon();
         closeModal("modal-profile");
-        showToast("已成功還原完整設定檔！", "success");
+        showToast("已成功還原完整設定檔", "success");
       } catch (err) {
         fb.className = "validation-box err";
         fb.textContent = "無法解析 JSON 檔案：" + err.message;
@@ -646,22 +862,53 @@
     // Topbar buttons
     document.getElementById("btn-add-widget").addEventListener("click", () => {
       renderCustomTemplatesCatalog();
+      refreshAiPromptOutput();
       document.getElementById("import-widget-feedback").className = "validation-box hidden";
       openModal("modal-add");
     });
 
     document.getElementById("btn-toggle-edit").addEventListener("click", () => toggleEditMode());
     document.getElementById("btn-done-edit").addEventListener("click", () => toggleEditMode(false));
-    document.getElementById("btn-profile").addEventListener("click", openProfileModal);
 
-    document.getElementById("btn-theme").addEventListener("click", () => {
-      profile.settings.theme = profile.settings.theme === "light" ? "dark" : "light";
-      WC.storage.saveProfile(profile);
-      gridEngine.applyGridSettings(profile.settings);
-      updateThemeIcon();
+    // Appearance button opens Drawer directly to Palettes & Background tab
+    document.getElementById("btn-theme").addEventListener("click", () => openProfileModal("ptab-appearance"));
+    document.getElementById("btn-profile").addEventListener("click", () => openProfileModal("ptab-grid"));
+
+    // Selected-Widget Spacious Action Bar (36px controls)
+    document.getElementById("sel-w-dec").addEventListener("click", () => {
+      const w = findWidget(selectedWidgetId);
+      if (w && w.w > 1) resizeWidget(w.id, w.w - 1, w.h);
+    });
+    document.getElementById("sel-w-inc").addEventListener("click", () => {
+      const w = findWidget(selectedWidgetId);
+      if (w) resizeWidget(w.id, w.w + 1, w.h);
+    });
+    document.getElementById("sel-h-dec").addEventListener("click", () => {
+      const w = findWidget(selectedWidgetId);
+      if (w && w.h > 1) resizeWidget(w.id, w.w, w.h - 1);
+    });
+    document.getElementById("sel-h-inc").addEventListener("click", () => {
+      const w = findWidget(selectedWidgetId);
+      if (w) resizeWidget(w.id, w.w, w.h + 1);
+    });
+    document.getElementById("sel-btn-edit").addEventListener("click", () => {
+      if (selectedWidgetId) openWidgetEditor(selectedWidgetId);
+    });
+    document.getElementById("sel-btn-share").addEventListener("click", () => {
+      if (selectedWidgetId) openShareWidgetModal(selectedWidgetId);
+    });
+    document.getElementById("sel-btn-delete").addEventListener("click", () => {
+      if (selectedWidgetId) deleteWidget(selectedWidgetId);
     });
 
-    // Modal close buttons & backdrop click
+    // Clicking empty grid canvas clears widget selection in Edit Mode
+    document.getElementById("grid-stage").addEventListener("pointerdown", (e) => {
+      if (gridEngine.isEditMode() && !e.target.closest(".widget-card")) {
+        selectWidget(null);
+      }
+    });
+
+    // Drawer close buttons & backdrop click
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
     });
@@ -671,15 +918,35 @@
       });
     });
 
-    // Add modal tabs
+    // Add drawer tabs
     document.querySelectorAll("#modal-add .tab-btn").forEach((tabBtn) => {
-      tabBtn.addEventListener("click", () => {
-        document.querySelectorAll("#modal-add .tab-btn").forEach((b) => b.classList.remove("active"));
-        document.querySelectorAll("#modal-add .tab-panel").forEach((p) => p.classList.remove("active"));
-        tabBtn.classList.add("active");
-        const panel = document.getElementById(tabBtn.dataset.tab);
-        if (panel) panel.classList.add("active");
-      });
+      tabBtn.addEventListener("click", () => switchAddTab(tabBtn.dataset.tab));
+    });
+
+    document.getElementById("btn-reset-library").addEventListener("click", () => {
+      WC.storage.resetCustomLibrary();
+      renderCustomTemplatesCatalog();
+    });
+
+    // AI Prompt live generator & copy
+    ["ai-prompt-goal", "ai-prompt-w", "ai-prompt-h"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", refreshAiPromptOutput);
+    });
+
+    document.getElementById("btn-copy-ai-prompt").addEventListener("click", async () => {
+      refreshAiPromptOutput();
+      const ok = await copyTextToClipboard(document.getElementById("ai-prompt-output").value);
+      showToast(ok ? "已複製 AI 製作 Prompt 到剪貼簿" : "複製失敗，請手動選取複製", ok ? "success" : "error");
+    });
+
+    document.getElementById("btn-go-import-tab").addEventListener("click", () => {
+      switchAddTab("tab-custom-import");
+      document.getElementById("import-widget-json").focus();
+    });
+
+    // Profile drawer tabs
+    document.querySelectorAll("[data-profile-tab]").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => switchProfileTab(tabBtn.dataset.profileTab));
     });
 
     // Built-in catalog cards
@@ -687,6 +954,62 @@
       card.querySelector("button").addEventListener("click", () => {
         addBuiltInWidget(card.dataset.addBuiltin);
       });
+    });
+
+    // Palette picker buttons
+    document.querySelectorAll("[data-palette-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        profile.settings.palette = btn.dataset.palettePick;
+        WC.storage.saveProfile(profile);
+        gridEngine.applyAppearanceAndGrid(profile);
+        syncAppearanceDrawerFields();
+      });
+    });
+
+    // Wallpaper URL / Upload / Clear / Sliders
+    document.getElementById("btn-apply-bg-url").addEventListener("click", () => {
+      const raw = document.getElementById("bg-image-url").value.trim();
+      if (!raw) {
+        showToast("請輸入圖片網址", "error");
+        return;
+      }
+      profile.settings.bgImage = WC.widgets.safeHttpUrl(raw);
+      if (profile.settings.surfaceAlpha === 100) {
+        profile.settings.surfaceAlpha = 88;
+      }
+      WC.storage.saveProfile(profile);
+      gridEngine.applyAppearanceAndGrid(profile);
+      syncAppearanceDrawerFields();
+    });
+
+    document.getElementById("bg-image-file").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handleLocalWallpaperUpload(file);
+      e.target.value = "";
+    });
+
+    document.getElementById("btn-clear-bg").addEventListener("click", () => {
+      profile.settings.bgImage = "";
+      profile.settings.surfaceAlpha = 100;
+      WC.storage.saveProfile(profile);
+      gridEngine.applyAppearanceAndGrid(profile);
+      syncAppearanceDrawerFields();
+    });
+
+    document.getElementById("bg-scrim-range").addEventListener("input", (e) => {
+      const val = parseInt(e.target.value, 10) || 0;
+      profile.settings.bgScrim = val;
+      document.getElementById("bg-scrim-val").textContent = `${val}%`;
+      WC.storage.saveProfile(profile);
+      gridEngine.applyAppearanceAndGrid(profile);
+    });
+
+    document.getElementById("surface-alpha-range").addEventListener("input", (e) => {
+      const val = parseInt(e.target.value, 10) || 100;
+      profile.settings.surfaceAlpha = val;
+      document.getElementById("surface-alpha-val").textContent = `${val}%`;
+      WC.storage.saveProfile(profile);
+      gridEngine.applyAppearanceAndGrid(profile);
     });
 
     // Import single micro-widget JSON
@@ -706,9 +1029,23 @@
       validateImportWidgetTextarea();
     });
 
+    document.getElementById("btn-save-library-only").addEventListener("click", () => {
+      const pkg = validateImportWidgetTextarea();
+      if (!pkg) return;
+      WC.storage.addToCustomLibrary(pkg);
+      document.getElementById("import-widget-json").value = "";
+      renderCustomTemplatesCatalog();
+      switchAddTab("tab-custom-new");
+      showToast(`已收錄「${pkg.meta.name}」至自訂微元件庫`, "success");
+    });
+
     document.getElementById("btn-install-widget-json").addEventListener("click", () => {
       const pkg = validateImportWidgetTextarea();
       if (!pkg) return;
+      const saveLib = document.getElementById("import-save-to-library");
+      if (!saveLib || saveLib.checked) {
+        WC.storage.addToCustomLibrary(pkg);
+      }
       installCustomPackage(pkg, false);
       document.getElementById("import-widget-json").value = "";
     });
@@ -733,7 +1070,6 @@
       });
     });
 
-    // Support Tab key indentation inside code editors
     ["ed-html", "ed-css", "ed-js"].forEach((id) => {
       const ta = document.getElementById(id);
       ta.addEventListener("keydown", (e) => {
@@ -752,6 +1088,12 @@
     document.getElementById("ed-h").addEventListener("change", runEditorPreview);
 
     document.getElementById("btn-editor-save").addEventListener("click", saveEditorChanges);
+    document.getElementById("btn-editor-save-lib").addEventListener("click", () => {
+      const draft = getEditorDraftPackage();
+      WC.storage.addToCustomLibrary(draft);
+      renderCustomTemplatesCatalog();
+      showToast(`已收錄「${draft.meta.name}」至自訂微元件庫`, "success");
+    });
     document.getElementById("btn-editor-share").addEventListener("click", () => {
       const draft = getEditorDraftPackage();
       openShareWidgetModal(editorWidgetId, draft);
@@ -763,11 +1105,11 @@
       }
     });
 
-    // Share Single Widget Modal
+    // Share Single Widget Drawer
     document.getElementById("btn-copy-widget-json").addEventListener("click", async () => {
       const text = document.getElementById("share-widget-output").value;
       const ok = await copyTextToClipboard(text);
-      showToast(ok ? "已複製微元件 JSON 到剪貼簿！" : "複製失敗，請手動選取複製", ok ? "success" : "error");
+      showToast(ok ? "已複製微元件 JSON 到剪貼簿" : "複製失敗，請手動選取複製", ok ? "success" : "error");
     });
 
     document.getElementById("btn-download-widget-json").addEventListener("click", () => {
@@ -775,26 +1117,38 @@
       try {
         const obj = JSON.parse(out.value);
         WC.storage.triggerJsonDownload(out.dataset.filename || "widget.json", obj);
-        showToast("已開始下載微元件 JSON 檔案", "success");
+        showToast("已匯出微元件 JSON 檔案", "success");
       } catch (err) {
         showToast("匯出失敗：" + err.message, "error");
       }
     });
 
-    // Profile Settings & Backup/Restore
-    document.getElementById("btn-save-grid-settings").addEventListener("click", () => {
-      const cols = parseInt(document.getElementById("setting-cols").value, 10) === 20 ? 20 : 16;
-      const cellSize = parseInt(document.getElementById("setting-cell").value, 10) || 64;
-      profile.settings.cols = cols;
-      profile.settings.cellSize = cellSize;
-      // Clamp widgets to new max columns
-      profile.widgets.forEach((w) => {
-        if (w.w > cols) w.w = cols;
-      });
-      persistAndRender();
-      showToast(`已套用 ${cols} 欄 × ${cellSize}px 網格設定`, "success");
-    });
+    // Grid Settings (Square Cell Size + Cols + Rows Mode — Live Reactive)
+    function applyGridControlsFromDrawer() {
+      const rawCellSize = document.getElementById("setting-cell-size").value;
+      const cellSize = rawCellSize === "auto" ? "auto" : parseInt(rawCellSize, 10) || "auto";
+      const colsVal = parseInt(document.getElementById("setting-cols").value, 10);
+      const cols = [12, 16, 20].includes(colsVal) ? colsVal : 16;
+      const rawRows = document.getElementById("setting-cell").value;
+      const rowsMode = rawRows === "auto" ? "auto" : parseInt(rawRows, 10) || "auto";
 
+      profile.settings.cellSize = cellSize;
+      profile.settings.cols = cols;
+      profile.settings.rowsMode = rowsMode;
+
+      if (cellSize === "auto") {
+        gridEngine.fitWidgetsIntoCols(profile, cols);
+      }
+      persistAndRender();
+      syncAppearanceDrawerFields();
+    }
+
+    document.getElementById("setting-cell-size").addEventListener("change", applyGridControlsFromDrawer);
+    document.getElementById("setting-cols").addEventListener("change", applyGridControlsFromDrawer);
+    document.getElementById("setting-cell").addEventListener("change", applyGridControlsFromDrawer);
+    document.getElementById("btn-save-grid-settings").addEventListener("click", applyGridControlsFromDrawer);
+
+    // Export / Import Full Profile Backup
     document.getElementById("btn-export-profile").addEventListener("click", () => {
       const payload = WC.storage.buildBackupPayload(profile);
       const filename = WC.storage.getBackupFilename();
@@ -825,13 +1179,12 @@
     document.getElementById("btn-reset-default").addEventListener("click", () => {
       if (!global.confirm("確定要清除目前的本地設定並重設為預設桌面版面嗎？")) return;
       profile = WC.storage.resetProfile();
+      selectedWidgetId = null;
       gridEngine.render(profile);
-      updateThemeIcon();
       closeModal("modal-profile");
-      showToast("已重設為 WidgetCraft 預設版面", "info");
     });
 
-    // Keyboard shortcuts (Escape to close modals / exit edit mode, E to toggle edit mode)
+    // Keyboard shortcuts (Escape to close drawer / exit edit mode, E to toggle edit mode)
     document.addEventListener("keydown", (e) => {
       const tag = (e.target && e.target.tagName) || "";
       const isTyping =
@@ -864,20 +1217,33 @@
     profile = WC.storage.loadProfile();
     gridEngine = WC.grid.createGridEngine({
       gridEl: document.getElementById("desktop-grid"),
+      guidesEl: document.getElementById("grid-guides"),
+      stageEl: document.getElementById("grid-stage"),
       badgeEl: document.getElementById("grid-meta-badge"),
+      wallpaperEl: document.getElementById("wallpaper-layer"),
       callbacks: {
-        onReorderWidget: reorderWidgets,
+        onSelectWidget: selectWidget,
+        onMoveWidget: moveWidget,
         onResizeWidget: resizeWidget,
         onEditWidget: openWidgetEditor,
         onShareWidget: (id) => openShareWidgetModal(id),
         onDeleteWidget: deleteWidget,
+        onOpenAdd: () => {
+          renderCustomTemplatesCatalog();
+          document.getElementById("import-widget-feedback").className = "validation-box hidden";
+          openModal("modal-add");
+        },
+        onResetDefault: () => {
+          profile = WC.storage.resetProfile();
+          selectedWidgetId = null;
+          gridEngine.render(profile);
+        },
         onSilentSave: () => WC.storage.saveProfile(profile)
       }
     });
 
     bindEvents();
     gridEngine.render(profile);
-    updateThemeIcon();
   }
 
   if (document.readyState === "loading") {

@@ -1,13 +1,16 @@
 {
   "manifest_version": 3,
   "name": "WidgetCraft",
-  "version": "1.0.0",
-  "description": "專為桌面瀏覽器新分頁設計的模組化起始頁，結合單位網格排版與沙盒化微元件引擎。",
+  "version": "1.1.0",
+  "description": "專為桌面瀏覽器新分頁設計的模組化起始頁，結合正方形自由網格、歷史紀錄、AI 生成微元件與沙盒引擎。",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "permissions": [
+    "history"
+  ],
   "chrome_url_overrides": {
     "newtab": "index.html"
   },
