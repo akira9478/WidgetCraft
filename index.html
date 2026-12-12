@@ -232,7 +232,7 @@
 
         <!-- AI Prompt Generator Tab -->
         <div class="tab-panel" id="tab-ai-prompt">
-          <p class="panel-desc">填寫元件名稱、功能敘述與格數後，系統會即時組裝成免跳脫的四段格式 Prompt，直接複製交給 ChatGPT、Claude 或 Gemini 即可。</p>
+          <p class="panel-desc">填寫主題、功能敘述與格數後複製以下 Prompt。若 AI 支援產出檔案（如 ChatGPT），會直接給你可下載的 <code>.widget.json</code>；純文字對話則會輸出四段區塊供貼上匯入。</p>
           <div class="form-group">
             <label for="ai-prompt-goal">元件名稱或主題</label>
             <input type="text" id="ai-prompt-goal" placeholder="例如：每日喝水紀錄器、匯率換算器、倒數日曆" />
@@ -425,6 +425,7 @@
       <div class="modal-tabs" role="tablist">
         <button type="button" role="tab" aria-selected="true" class="tab-btn active" data-profile-tab="ptab-appearance">色系與背景圖</button>
         <button type="button" role="tab" aria-selected="false" class="tab-btn" data-profile-tab="ptab-grid">畫面比例與網格</button>
+        <button type="button" role="tab" aria-selected="false" class="tab-btn" data-profile-tab="ptab-permissions">擴充權限</button>
         <button type="button" role="tab" aria-selected="false" class="tab-btn" data-profile-tab="ptab-backup">備份與還原</button>
       </div>
       <div class="modal-body">
@@ -546,7 +547,37 @@
           </section>
         </div>
 
-        <!-- Profile Tab 3: Backup & Restore -->
+        <!-- Profile Tab 3: Extension Permissions (User-Confirmed Optional Permissions) -->
+        <div class="tab-panel" id="ptab-permissions">
+          <section class="settings-section">
+            <h3>常駐本機橋接權限（預設啟用）</h3>
+            <p class="panel-desc">供微元件透過 <code>host.*</code> 安全存取：剪貼簿讀寫、系統通知、歷史紀錄、書籤、最常造訪、分頁與近期關閉分頁。</p>
+          </section>
+
+          <section class="settings-section">
+            <h3>下載紀錄（選用，需使用者確認）</h3>
+            <p class="panel-desc">允許微元件透過 <code>host.getDownloads()</code> 讀取近期下載清單，預設關閉，可隨時開啟或撤銷。</p>
+            <div class="perm-row">
+              <span class="perm-status" id="perm-downloads-status">檢查中</span>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-toggle-perm-downloads">授權下載紀錄</button>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <h3>跨網域抓取白名單（選用，按單一網域授權）</h3>
+            <p class="panel-desc">當微元件需要呼叫 <code>host.fetchJson(url)</code> 或 <code>host.fetchText(url)</code> 讀取外部 API 時，可針對單一 <code>https://</code> 網域按需授權，無須一次開放全網。</p>
+            <div class="form-group">
+              <label for="perm-origin-input">欲授權的網域（限 https://）</label>
+              <div class="perm-input-row">
+                <input type="url" id="perm-origin-input" placeholder="https://api.open-meteo.com" />
+                <button type="button" class="btn btn-primary btn-sm" id="btn-grant-origin">授權此網域</button>
+              </div>
+            </div>
+            <div class="perm-origin-list" id="perm-origin-list"></div>
+          </section>
+        </div>
+
+        <!-- Profile Tab 4: Backup & Restore -->
         <div class="tab-panel" id="ptab-backup">
           <section class="settings-section">
             <h3>匯出完整設定檔</h3>

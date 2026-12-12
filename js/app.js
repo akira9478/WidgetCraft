@@ -14,18 +14,37 @@
   let sharingWidgetId = null;
   let lastFocusedBeforeDrawer = null;
 
-  // ---------- Toast Utility (For Errors & Invisible Effects like Copy/Export) ----------
-  function showToast(message, type) {
+  // ---------- Toast Utility (Supports Optional Action Button for User-Confirmed Permissions) ----------
+  function showToast(message, type, action) {
     const container = document.getElementById("toast-container");
     const el = document.createElement("div");
     el.className = "toast " + (type || "info");
-    el.textContent = message;
+
+    const textSpan = document.createElement("span");
+    textSpan.textContent = message;
+    el.appendChild(textSpan);
+
+    let ttl = 2800;
+    if (action && typeof action.onClick === "function") {
+      ttl = 9000;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "toast-action-btn";
+      btn.textContent = action.label || "確認";
+      btn.addEventListener("click", () => {
+        el.remove();
+        action.onClick();
+      });
+      el.appendChild(btn);
+    }
+
     container.appendChild(el);
     setTimeout(() => {
+      if (!el.isConnected) return;
       el.style.opacity = "0";
       el.style.transition = "opacity 220ms cubic-bezier(0.16, 1, 0.3, 1)";
       setTimeout(() => el.remove(), 240);
-    }, 2800);
+    }, ttl);
   }
 
   // ---------- Drawer Helpers (With Focus Move & Restore) ----------
@@ -719,6 +738,94 @@
     document.querySelectorAll("#modal-profile .tab-panel").forEach((panel) => {
       panel.classList.toggle("active", panel.id === tabId);
     });
+    if (tabId === "ptab-permissions") {
+      refreshPermissionsPanel();
+    }
+  }
+
+  // ---------- User-Confirmed Optional Permissions Panel ----------
+  async function refreshPermissionsPanel() {
+    const dlStatus = document.getElementById("perm-downloads-status");
+    const dlBtn = document.getElementById("btn-toggle-perm-downloads");
+    const originInput = document.getElementById("perm-origin-input");
+    const originBtn = document.getElementById("btn-grant-origin");
+    const originList = document.getElementById("perm-origin-list");
+    if (!dlStatus || !dlBtn || !originList) return;
+
+    const supported = WC.sandbox.permissions.isSupported();
+    if (!supported) {
+      dlStatus.textContent = "僅於 Chrome / Edge 擴充套件模式可用";
+      dlBtn.disabled = true;
+      originInput.disabled = true;
+      originBtn.disabled = true;
+      originList.innerHTML = "";
+      return;
+    }
+
+    dlBtn.disabled = false;
+    originInput.disabled = false;
+    originBtn.disabled = false;
+
+    const all = await WC.sandbox.permissions.getAll();
+    const hasDownloads = Array.isArray(all.permissions) && all.permissions.includes("downloads");
+    dlStatus.textContent = hasDownloads ? "已授權（微元件可讀取下載紀錄）" : "未授權（預設關閉）";
+    dlBtn.textContent = hasDownloads ? "撤銷授權" : "授權下載紀錄";
+    dlBtn.dataset.granted = hasDownloads ? "1" : "0";
+    dlBtn.className = hasDownloads ? "btn btn-danger-ghost btn-sm" : "btn btn-primary btn-sm";
+
+    originList.innerHTML = "";
+    const origins = (all.origins || []).filter((o) => o && o.startsWith("https://"));
+    if (origins.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "panel-desc";
+      empty.textContent = "目前尚未授權任何外部網域。";
+      originList.appendChild(empty);
+      return;
+    }
+
+    origins.forEach((originPattern) => {
+      const row = document.createElement("div");
+      row.className = "perm-origin-item";
+
+      const urlSpan = document.createElement("span");
+      urlSpan.className = "perm-origin-url";
+      urlSpan.textContent = originPattern;
+
+      const revokeBtn = document.createElement("button");
+      revokeBtn.type = "button";
+      revokeBtn.className = "btn btn-danger-ghost btn-xs";
+      revokeBtn.textContent = "撤銷";
+      revokeBtn.addEventListener("click", async () => {
+        await WC.sandbox.permissions.remove({ origins: [originPattern] });
+        refreshPermissionsPanel();
+      });
+
+      row.append(urlSpan, revokeBtn);
+      originList.appendChild(row);
+    });
+  }
+
+  function handleSandboxPermissionRequired(info) {
+    if (!info || !WC.sandbox.permissions.isSupported()) return;
+    if (info.kind === "downloads") {
+      showToast("有微元件請求讀取「下載紀錄」權限", "info", {
+        label: "確認授權",
+        onClick: async () => {
+          const ok = await WC.sandbox.permissions.request({ permissions: ["downloads"] });
+          showToast(ok ? "已授權下載紀錄，請在元件內重新整理" : "未授予下載紀錄權限", ok ? "success" : "info");
+          refreshPermissionsPanel();
+        }
+      });
+    } else if (info.kind === "origin" && info.origin) {
+      showToast(`有微元件請求跨網域連線：${info.label}`, "info", {
+        label: "授權此網域",
+        onClick: async () => {
+          const ok = await WC.sandbox.permissions.request({ origins: [info.origin] });
+          showToast(ok ? `已授權 ${info.label}，請在元件內重試` : "未授予網域權限", ok ? "success" : "info");
+          refreshPermissionsPanel();
+        }
+      });
+    }
   }
 
   function syncAppearanceDrawerFields() {
@@ -1151,6 +1258,34 @@
     document.getElementById("setting-cell").addEventListener("change", applyGridControlsFromDrawer);
     document.getElementById("btn-save-grid-settings").addEventListener("click", applyGridControlsFromDrawer);
 
+    document.getElementById("btn-toggle-perm-downloads").addEventListener("click", async () => {
+      const btn = document.getElementById("btn-toggle-perm-downloads");
+      if (btn.dataset.granted === "1") {
+        await WC.sandbox.permissions.remove({ permissions: ["downloads"] });
+      } else {
+        const ok = await WC.sandbox.permissions.request({ permissions: ["downloads"] });
+        if (!ok) showToast("使用者取消了下載紀錄授權", "info");
+      }
+      refreshPermissionsPanel();
+    });
+
+    document.getElementById("btn-grant-origin").addEventListener("click", async () => {
+      const input = document.getElementById("perm-origin-input");
+      const pattern = WC.sandbox.permissions.normalizeOriginPattern(input.value);
+      if (!pattern) {
+        showToast("請輸入有效的 https:// 網址（例如 https://api.open-meteo.com）", "error");
+        return;
+      }
+      const ok = await WC.sandbox.permissions.request({ origins: [pattern] });
+      if (ok) {
+        input.value = "";
+        showToast(`已授權 ${pattern}`, "success");
+      } else {
+        showToast("未授予該網域權限", "info");
+      }
+      refreshPermissionsPanel();
+    });
+
     // Export / Import Full Profile Backup
     document.getElementById("btn-export-profile").addEventListener("click", () => {
       const payload = WC.storage.buildBackupPayload(profile);
@@ -1218,6 +1353,8 @@
   // ---------- Bootstrap ----------
   function init() {
     profile = WC.storage.loadProfile();
+    WC.sandbox.setPermissionHandler(handleSandboxPermissionRequired);
+    WC.sandbox.setToastNotifier(showToast);
     gridEngine = WC.grid.createGridEngine({
       gridEl: document.getElementById("desktop-grid"),
       guidesEl: document.getElementById("grid-guides"),

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WidgetCraft — Shadow DOM Micro-Widget Sandbox Engine & Shareable Format
+   WidgetCraft — Shadow DOM Micro-Widget Sandbox Engine & Host RPC Bridge
    Injects (root, storage, host) into custom micro-widgets.
    Supports direct Shadow DOM and MV3 sandbox.html postMessage bridge.
    ========================================================================== */
@@ -10,6 +10,8 @@
   let cachedCanDirectEval = null;
   const activeFrames = new Map();
   let bridgeListenerBound = false;
+  let permissionRequestHandler = null;
+  let toastNotifier = null;
 
   const FORWARDED_TOKENS = [
     "--color-paper",
@@ -47,20 +49,90 @@
     return cachedCanDirectEval;
   }
 
-  function hasChromeHistoryApi() {
-    return Boolean(
-      global.chrome &&
-      global.chrome.history &&
-      typeof global.chrome.history.search === "function"
-    );
+  function hasChromeApi(path) {
+    let cur = global.chrome;
+    for (let i = 0; i < path.length; i++) {
+      if (!cur || !cur[path[i]]) return false;
+      cur = cur[path[i]];
+    }
+    return true;
   }
 
-  // Host capability implementation shared by direct Shadow DOM & MV3 iframe bridge
+  function normalizeOriginPattern(rawUrl) {
+    try {
+      const u = new URL(String(rawUrl || "").trim());
+      if (u.protocol !== "https:") return null;
+      return `${u.origin}/*`;
+    } catch {
+      return null;
+    }
+  }
+
+  // ---------- Optional Permission Helpers (Chrome MV3 User-Confirmed Permissions) ----------
+  function hasOptionalPermissionsApi() {
+    return hasChromeApi(["permissions", "contains"]) && hasChromeApi(["permissions", "request"]);
+  }
+
+  function containsPermission(req) {
+    if (!hasOptionalPermissionsApi()) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      try {
+        global.chrome.permissions.contains(req, (granted) => resolve(Boolean(granted)));
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  function requestPermission(req) {
+    if (!hasOptionalPermissionsApi()) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      try {
+        global.chrome.permissions.request(req, (granted) => resolve(Boolean(granted)));
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  function removePermission(req) {
+    if (!hasChromeApi(["permissions", "remove"])) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      try {
+        global.chrome.permissions.remove(req, (removed) => resolve(Boolean(removed)));
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  function getAllPermissions() {
+    if (!hasChromeApi(["permissions", "getAll"])) {
+      return Promise.resolve({ permissions: [], origins: [] });
+    }
+    return new Promise((resolve) => {
+      try {
+        global.chrome.permissions.getAll((res) => resolve(res || { permissions: [], origins: [] }));
+      } catch {
+        resolve({ permissions: [], origins: [] });
+      }
+    });
+  }
+
+  function notifyPermissionRequired(info) {
+    if (typeof permissionRequestHandler === "function") {
+      try {
+        permissionRequestHandler(info);
+      } catch {}
+    }
+  }
+
+  // ---------- Host Capabilities (Shared by Direct Shadow DOM & MV3 Sandbox RPC) ----------
   function queryHostHistory(query, maxResults) {
     const q = typeof query === "string" ? query.trim() : "";
     const limit = Math.max(1, Math.min(100, parseInt(maxResults, 10) || 25));
 
-    if (hasChromeHistoryApi()) {
+    if (hasChromeApi(["history", "search"])) {
       return new Promise((resolve) => {
         try {
           global.chrome.history.search({ text: q, maxResults: limit }, (results) => {
@@ -97,17 +169,324 @@
     });
   }
 
+  async function hostReadClipboard() {
+    // 1. Try modern Clipboard API first
+    if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.readText) {
+      try {
+        return await global.navigator.clipboard.readText();
+      } catch {}
+    }
+    // 2. Reliable fallback in Chrome MV3 Extensions with "clipboardRead" when focus is inside sandbox iframe
+    if (typeof document !== "undefined" && document.body) {
+      const prevActive = document.activeElement;
+      const ta = document.createElement("textarea");
+      ta.setAttribute("aria-hidden", "true");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      ta.style.top = "0";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      let pasted = "";
+      let ok = false;
+      try {
+        ok = document.execCommand("paste");
+        pasted = ta.value || "";
+      } catch {}
+      ta.remove();
+      if (prevActive && typeof prevActive.focus === "function") {
+        try {
+          prevActive.focus();
+        } catch {}
+      }
+      if (ok) return pasted;
+    }
+    throw new Error("無法讀取剪貼簿：請確認已點擊元件按鈕觸發，且擴充套件具備 clipboardRead 權限。");
+  }
+
+  async function hostWriteClipboard(text) {
+    const str = String(text ?? "");
+    if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
+      try {
+        await global.navigator.clipboard.writeText(str);
+        return true;
+      } catch {}
+    }
+    if (typeof document !== "undefined" && document.body) {
+      const prevActive = document.activeElement;
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.setAttribute("aria-hidden", "true");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch {}
+      ta.remove();
+      if (prevActive && typeof prevActive.focus === "function") {
+        try {
+          prevActive.focus();
+        } catch {}
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  function hostNotify(title, message) {
+    const t = String(title || "WidgetCraft");
+    const m = String(message || "");
+
+    if (hasChromeApi(["notifications", "create"])) {
+      return new Promise((resolve) => {
+        try {
+          global.chrome.notifications.create(
+            {
+              type: "basic",
+              iconUrl: "icons/icon128.png",
+              title: t,
+              message: m
+            },
+            () => resolve(true)
+          );
+        } catch {
+          resolve(false);
+        }
+      });
+    }
+
+    if (typeof toastNotifier === "function") {
+      toastNotifier(m ? `${t}：${m}` : t, "info");
+      return Promise.resolve(true);
+    }
+    return Promise.resolve(false);
+  }
+
+  function hostGetBookmarks(query, maxResults) {
+    const q = typeof query === "string" ? query.trim() : "";
+    const limit = Math.max(1, Math.min(100, parseInt(maxResults, 10) || 30));
+
+    if (!hasChromeApi(["bookmarks"])) return Promise.resolve([]);
+    return new Promise((resolve) => {
+      try {
+        const done = (nodes) => {
+          const items = (nodes || [])
+            .filter((n) => n && n.url)
+            .slice(0, limit)
+            .map((n) => ({ id: n.id, title: n.title || n.url, url: n.url }));
+          resolve(items);
+        };
+        if (q && typeof global.chrome.bookmarks.search === "function") {
+          global.chrome.bookmarks.search(q, done);
+        } else if (typeof global.chrome.bookmarks.getRecent === "function") {
+          global.chrome.bookmarks.getRecent(limit, done);
+        } else {
+          resolve([]);
+        }
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  function hostGetTopSites() {
+    if (!hasChromeApi(["topSites", "get"])) return Promise.resolve([]);
+    return new Promise((resolve) => {
+      try {
+        global.chrome.topSites.get((sites) => {
+          resolve((sites || []).map((s) => ({ title: s.title || s.url, url: s.url })));
+        });
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  function hostGetTabs() {
+    if (!hasChromeApi(["tabs", "query"])) return Promise.resolve([]);
+    return new Promise((resolve) => {
+      try {
+        global.chrome.tabs.query({ currentWindow: true }, (tabs) => {
+          resolve(
+            (tabs || []).map((t) => ({
+              id: t.id,
+              title: t.title || t.url || "",
+              url: t.url || "",
+              active: Boolean(t.active),
+              pinned: Boolean(t.pinned),
+              windowId: t.windowId
+            }))
+          );
+        });
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  function hostActivateTab(tabId) {
+    if (!hasChromeApi(["tabs", "update"]) || typeof tabId !== "number") {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      try {
+        global.chrome.tabs.update(tabId, { active: true }, () => resolve(true));
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  function hostGetRecentlyClosed(maxResults) {
+    const limit = Math.max(1, Math.min(25, parseInt(maxResults, 10) || 12));
+    if (!hasChromeApi(["sessions", "getRecentlyClosed"])) return Promise.resolve([]);
+    return new Promise((resolve) => {
+      try {
+        global.chrome.sessions.getRecentlyClosed({ maxResults: limit }, (sessions) => {
+          const out = [];
+          (sessions || []).forEach((s) => {
+            if (s.tab) {
+              out.push({
+                sessionId: s.tab.sessionId,
+                title: s.tab.title || s.tab.url || "",
+                url: s.tab.url || "",
+                lastModified: (s.lastModified || 0) * 1000
+              });
+            }
+          });
+          resolve(out);
+        });
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  function hostRestoreSession(sessionId) {
+    if (!hasChromeApi(["sessions", "restore"]) || !sessionId) {
+      return Promise.resolve(false);
+    }
+    return new Promise((resolve) => {
+      try {
+        global.chrome.sessions.restore(String(sessionId), () => resolve(true));
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  async function hostGetDownloads(maxResults) {
+    const limit = Math.max(1, Math.min(50, parseInt(maxResults, 10) || 15));
+    if (!hasOptionalPermissionsApi()) return [];
+
+    const granted = await containsPermission({ permissions: ["downloads"] });
+    if (!granted) {
+      notifyPermissionRequired({ kind: "downloads", label: "下載紀錄 (downloads)" });
+      throw new Error("PERMISSION_REQUIRED:downloads");
+    }
+
+    if (!hasChromeApi(["downloads", "search"])) return [];
+    return new Promise((resolve) => {
+      try {
+        global.chrome.downloads.search(
+          { limit, orderBy: ["-startTime"] },
+          (items) => {
+            resolve(
+              (items || []).map((d) => ({
+                id: d.id,
+                filename: d.filename || "",
+                url: d.finalUrl || d.url || "",
+                state: d.state || "",
+                endTime: d.endTime || d.startTime || ""
+              }))
+            );
+          }
+        );
+      } catch {
+        resolve([]);
+      }
+    });
+  }
+
+  async function hostFetch(url, mode) {
+    const originPattern = normalizeOriginPattern(url);
+    if (!originPattern) {
+      throw new Error("僅允許請求有效的 https:// 網址。");
+    }
+
+    // In Chrome MV3 extension mode, require explicit user-confirmed host permission per origin
+    if (hasOptionalPermissionsApi()) {
+      const granted = await containsPermission({ origins: [originPattern] });
+      if (!granted) {
+        notifyPermissionRequired({ kind: "origin", origin: originPattern, label: originPattern.replace(/\/\*$/, "") });
+        throw new Error("PERMISSION_REQUIRED:" + originPattern);
+      }
+    }
+
+    const res = await global.fetch(String(url));
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return mode === "json" ? res.json() : res.text();
+  }
+
+  function dispatchHostCall(method, args) {
+    const a = Array.isArray(args) ? args : [];
+    switch (method) {
+      case "getHistory":
+        return queryHostHistory(a[0], a[1]);
+      case "clearLocalHistory":
+        if (WC.storage && WC.storage.clearLocalHistory) WC.storage.clearLocalHistory();
+        return Promise.resolve(true);
+      case "readClipboard":
+        return hostReadClipboard();
+      case "writeClipboard":
+        return hostWriteClipboard(a[0]);
+      case "notify":
+        return hostNotify(a[0], a[1]);
+      case "getBookmarks":
+        return hostGetBookmarks(a[0], a[1]);
+      case "getTopSites":
+        return hostGetTopSites();
+      case "getTabs":
+        return hostGetTabs();
+      case "activateTab":
+        return hostActivateTab(a[0]);
+      case "getRecentlyClosed":
+        return hostGetRecentlyClosed(a[0]);
+      case "restoreSession":
+        return hostRestoreSession(a[0]);
+      case "getDownloads":
+        return hostGetDownloads(a[0]);
+      case "fetchText":
+        return hostFetch(a[0], "text");
+      case "fetchJson":
+        return hostFetch(a[0], "json");
+      default:
+        return Promise.reject(new Error("Unsupported host method: " + method));
+    }
+  }
+
   function createDirectHostApi(shadowHost) {
     return {
-      getHistory(query, maxResults) {
-        return queryHostHistory(query, maxResults);
-      },
-      clearLocalHistory() {
-        if (WC.storage && WC.storage.clearLocalHistory) {
-          WC.storage.clearLocalHistory();
-        }
-        return Promise.resolve(true);
-      },
+      getHistory: (q, max) => dispatchHostCall("getHistory", [q, max]),
+      clearLocalHistory: () => dispatchHostCall("clearLocalHistory", []),
+      readClipboard: () => dispatchHostCall("readClipboard", []),
+      writeClipboard: (text) => dispatchHostCall("writeClipboard", [text]),
+      notify: (title, msg) => dispatchHostCall("notify", [title, msg]),
+      getBookmarks: (q, max) => dispatchHostCall("getBookmarks", [q, max]),
+      getTopSites: () => dispatchHostCall("getTopSites", []),
+      getTabs: () => dispatchHostCall("getTabs", []),
+      activateTab: (tabId) => dispatchHostCall("activateTab", [tabId]),
+      getRecentlyClosed: (max) => dispatchHostCall("getRecentlyClosed", [max]),
+      restoreSession: (sessionId) => dispatchHostCall("restoreSession", [sessionId]),
+      getDownloads: (max) => dispatchHostCall("getDownloads", [max]),
+      fetchText: (url) => dispatchHostCall("fetchText", [url]),
+      fetchJson: (url) => dispatchHostCall("fetchJson", [url]),
       onHistoryChange(callback) {
         if (typeof callback !== "function" || typeof global.addEventListener !== "function") {
           return () => {};
@@ -215,7 +594,6 @@
       if (msg.type === "wc-host-call" && msg.token && msg.reqId) {
         const entry = activeFrames.get(msg.token);
         if (!entry || entry.iframe.contentWindow !== event.source) return;
-        const args = Array.isArray(msg.args) ? msg.args : [];
 
         const reply = (result, error) => {
           if (!entry.iframe || !entry.iframe.contentWindow) return;
@@ -227,16 +605,10 @@
           } catch {}
         };
 
-        if (msg.method === "getHistory") {
-          queryHostHistory(args[0], args[1]).then((res) => reply(res), (err) => reply(null, String(err)));
-        } else if (msg.method === "clearLocalHistory") {
-          if (WC.storage && WC.storage.clearLocalHistory) {
-            WC.storage.clearLocalHistory();
-          }
-          reply(true);
-        } else {
-          reply(null, "Unsupported host method: " + msg.method);
-        }
+        dispatchHostCall(msg.method, msg.args).then(
+          (res) => reply(res, null),
+          (err) => reply(null, err && err.message ? err.message : String(err))
+        );
         return;
       }
 
@@ -250,6 +622,7 @@
     });
   }
 
+  // ---------- Shareable Widget Parsing & Validation ----------
   function stripCodeTagWrapper(code, tagName) {
     if (typeof code !== "string") return "";
     const trimmed = code.trim();
@@ -258,7 +631,6 @@
     return m ? m[1].trim() : trimmed;
   }
 
-  // Safely escape raw newlines inside JSON string literals and strip trailing commas
   function repairLooseJson(str) {
     let out = "";
     let inString = false;
@@ -298,11 +670,9 @@
     try {
       return { ok: true, value: JSON.parse(trimmed) };
     } catch (firstErr) {
-      // Try repairing raw newlines / trailing commas
       try {
         return { ok: true, value: JSON.parse(repairLooseJson(trimmed)) };
       } catch {}
-      // Try extracting outermost { ... } when surrounded by AI explanation text
       const firstBrace = trimmed.indexOf("{");
       const lastBrace = trimmed.lastIndexOf("}");
       if (firstBrace !== -1 && lastBrace > firstBrace) {
@@ -318,7 +688,6 @@
     }
   }
 
-  // Extract fenced blocks (```meta / ```json + ```html + ```css + ```js) generated by AI
   function parseFencedBlocksFormat(raw) {
     const blocks = [];
     const fenceRe = /```([a-zA-Z0-9_-]*)[ \t]*\r?\n([\s\S]*?)```/g;
@@ -331,7 +700,6 @@
     }
     if (blocks.length === 0) return null;
 
-    // Case 1: Single full Shareable Widget JSON wrapped inside ```json ... ```
     if (blocks.length === 1 && (blocks[0].lang === "json" || blocks[0].lang === "" || blocks[0].lang === "meta")) {
       const parsed = tryParseJson(blocks[0].content);
       if (parsed.ok && parsed.value && parsed.value.widgetType === "custom-script") {
@@ -339,7 +707,6 @@
       }
     }
 
-    // Case 2: Multi-block AI format (meta/json + html + css + js)
     let metaObj = null;
     let html = "";
     let css = "";
@@ -400,7 +767,7 @@
         if (!parsed.ok) {
           return {
             valid: false,
-            error: "格式解析失敗（支援標準 JSON 或 AI 的 ```meta / ```html / ```css / ```js 四段格式）：" + parsed.error
+            error: "格式解析失敗（支援標準 .widget.json 或 AI 的四段程式碼區塊）：" + parsed.error
           };
         }
         pkg = parsed.value;
@@ -435,7 +802,6 @@
     const css = stripCodeTagWrapper(typeof pkg.css === "string" ? pkg.css : "", "style");
     const js = stripCodeTagWrapper(typeof pkg.js === "string" ? pkg.js : "", "script");
 
-    // Pre-validate JavaScript syntax when direct eval is available
     if (js.trim()) {
       if (/^\s*(import|export)\s+/m.test(js)) {
         return {
@@ -627,10 +993,25 @@
   WC.sandbox = {
     canUseDirectEval,
     queryHostHistory,
+    dispatchHostCall,
     syncThemeTokens,
     validateShareableWidget,
     toShareablePackage,
     getWidgetFilename,
-    mountMicroWidget
+    mountMicroWidget,
+    setPermissionHandler(fn) {
+      permissionRequestHandler = fn;
+    },
+    setToastNotifier(fn) {
+      toastNotifier = fn;
+    },
+    permissions: {
+      isSupported: hasOptionalPermissionsApi,
+      normalizeOriginPattern,
+      contains: containsPermission,
+      request: requestPermission,
+      remove: removePermission,
+      getAll: getAllPermissions
+    }
   };
 })(window);

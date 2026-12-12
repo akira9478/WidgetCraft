@@ -10,7 +10,7 @@
 
 ## 核心特色
 
-- **開箱即用的本機新分頁套件**：內建 Manifest V3 `manifest.json`（僅申請 `history` 權限供歷史紀錄微元件透過 `host` 橋接讀取瀏覽紀錄），直接從瀏覽器「載入未封裝項目」即可覆寫預設新分頁，完全不需要任何伺服器或託管服務。
+- **開箱即用的本機新分頁套件**：內建 Manifest V3 `manifest.json`，常駐權限提供剪貼簿、通知、歷史紀錄、書籤、常用網站與分頁管理等本機橋接能力；「下載紀錄（`downloads`）」與「單一網域跨網域抓取（`optional_host_permissions`）」預設關閉，改由使用者親自點擊確認授權並可隨時撤銷。
 - **正方形自由座標網格（Freeform Square 2D Grid）**：所有單位格嚴格維持 1:1 正方形（可選「依欄數自動放大填滿」或嚴格固定 `56 / 64 / 72 / 84 / 96px` 不浮動）。每個元件具備獨立 `(x, y, w, h)` 座標，編輯模式下可自由拖曳放到任意空格，不會推移或打亂其他方塊。
 - **統一微元件模板架構（無特例設計）**：
   - **基礎導覽元件（2 種）**：`Google / AI 雙模搜尋列`、`固定網址捷徑`。
@@ -36,7 +36,7 @@
 4. 點擊 **「載入未封裝項目（Load unpacked）」**，選取 `WidgetCraft` 專案根目錄（包含 `manifest.json` 的資料夾）。
 5. 完成！立即開啟一個新分頁（`Ctrl + T` / `Cmd + T`）即可看到 WidgetCraft 桌面。
 
-> **隱私與安全說明**：`manifest.json` 僅申請 `history` 權限供歷史紀錄微元件透過主頁 `host` 橋接在本機讀取瀏覽紀錄，無任何遠端伺服器、追蹤或資料上傳，所有設定與微元件資料 100% 保存在你的瀏覽器 `localStorage` 中。
+> **隱私與安全說明**：所有常駐權限皆為純本機瀏覽器功能，無任何遠端伺服器、追蹤或資料上傳；高風險的「下載紀錄」與「外部 `https://` 網域抓取」列為 MV3 選用權限，預設關閉，僅在使用者親自於「網格與備份 → 擴充權限」或即時確認提示中按下同意後才對該功能／單一網域生效。
 
 ### 方式二：直接雙擊本機檔案開啟
 
@@ -88,10 +88,13 @@
   - `storage.set(key, value)`
   - `storage.remove(key)`
   - `storage.clear()`
-- `host`（選用）：主頁提供的唯讀橋接 API（同時支援本機直接執行與 MV3 `sandbox.html` RPC 橋接）：
-  - `host.getHistory(query, maxResults)`：回傳 `Promise<{ source: "chrome" | "local", items }>`
-  - `host.clearLocalHistory()`：清除本頁操作紀錄
-  - `host.onHistoryChange(callback)`：訂閱歷史紀錄即時更新
+- `host`（選用）：主頁提供的瀏覽器能力橋接 API（同時支援本機直接執行與 MV3 `sandbox.html` RPC 橋接，皆回傳 Promise）：
+  - **剪貼簿**：`host.readClipboard()`、`host.writeClipboard(text)`
+  - **系統通知**：`host.notify(title, message)`
+  - **歷史紀錄**：`host.getHistory(query, maxResults)`、`host.clearLocalHistory()`、`host.onHistoryChange(callback)`
+  - **書籤與常用網站**：`host.getBookmarks(query, maxResults)`、`host.getTopSites()`
+  - **分頁與還原**：`host.getTabs()`、`host.activateTab(tabId)`、`host.getRecentlyClosed(maxResults)`、`host.restoreSession(sessionId)`
+  - **使用者按需確認的選用 API**：`host.getDownloads(maxResults)`、`host.fetchJson(httpsUrl)`、`host.fetchText(httpsUrl)`（未授權時會觸發右下角確認提示並回傳 `PERMISSION_REQUIRED` 錯誤）
 
 ---
 

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   WidgetCraft — MV3 Sandboxed Iframe Runner (Shadow DOM + Storage, Theme & Host RPC)
+   WidgetCraft — MV3 Sandboxed Iframe Runner (Shadow DOM + Storage, Theme & Full Host RPC)
    Runs inside sandbox.html when loaded as a Chrome/Edge MV3 Extension.
    ========================================================================== */
 
@@ -82,12 +82,20 @@
     }
 
     return {
-      getHistory(query, maxResults) {
-        return callHost("getHistory", [query || "", maxResults || 25]);
-      },
-      clearLocalHistory() {
-        return callHost("clearLocalHistory", []);
-      },
+      getHistory: (query, maxResults) => callHost("getHistory", [query || "", maxResults || 25]),
+      clearLocalHistory: () => callHost("clearLocalHistory", []),
+      readClipboard: () => callHost("readClipboard", []),
+      writeClipboard: (text) => callHost("writeClipboard", [text ?? ""]),
+      notify: (title, message) => callHost("notify", [title || "WidgetCraft", message || ""]),
+      getBookmarks: (query, maxResults) => callHost("getBookmarks", [query || "", maxResults || 30]),
+      getTopSites: () => callHost("getTopSites", []),
+      getTabs: () => callHost("getTabs", []),
+      activateTab: (tabId) => callHost("activateTab", [tabId]),
+      getRecentlyClosed: (maxResults) => callHost("getRecentlyClosed", [maxResults || 12]),
+      restoreSession: (sessionId) => callHost("restoreSession", [sessionId]),
+      getDownloads: (maxResults) => callHost("getDownloads", [maxResults || 15]),
+      fetchText: (url) => callHost("fetchText", [url]),
+      fetchJson: (url) => callHost("fetchJson", [url]),
       onHistoryChange(callback) {
         if (typeof callback !== "function") return () => {};
         historyListeners.add(callback);

@@ -1016,10 +1016,26 @@ render();`
 主題：${req}${detail}
 建議格數：${safeW} × ${safeH}（每格為正方形）
 
-【輸出格式（重要：請拆成以下 4 個程式碼區塊，不要把 HTML/CSS/JS 塞進單一 JSON 字串裡，以避免跳脫字元錯誤）】
-請依序輸出以下 4 個區塊（meta 區塊內只要放極簡 JSON）：
+【輸出方式（請依你的環境二選一）】
+■ 方式 A（推薦，若你支援產出可下載檔案，例如 ChatGPT Python / 檔案工具）：
+  請用程式序列化（如 json.dumps）直接產出一個可下載的「<元件英文名>.widget.json」檔案給我，JSON 結構必須完全符合：
+  {
+    "widgetType": "custom-script",
+    "meta": {
+      "name": "元件名稱",
+      "author": "AI",
+      "version": "1.0",
+      "defaultSize": { "w": ${safeW}, "h": ${safeH} }
+    },
+    "html": "元件內部 HTML",
+    "css": "元件內部 CSS",
+    "js": "元件邏輯 JS"
+  }
 
-${fence}meta
+■ 方式 B（若目前對話不支援產出下載檔案）：
+  請依序輸出以下 4 個程式碼區塊（不要手動把 HTML/CSS/JS 塞進純文字 JSON 字串裡，以避免跳脫字元錯誤）：
+
+${fence}json
 {
   "name": "元件名稱",
   "author": "AI",
@@ -1033,7 +1049,7 @@ ${fence}html
 ${fence}
 
 ${fence}css
-:host { display: block; width: 100%; height: 100%; }
+:host { display: block; width: 100%; height: 100%; background: transparent; color: var(--color-ink); }
 * { box-sizing: border-box; }
 ${fence}
 
@@ -1045,12 +1061,19 @@ ${fence}
 1. JS 會在函式 (root, storage, host) 中執行：
    - root：此元件的 ShadowRoot。請一律用 root.getElementById(...) / root.querySelector(...) 抓元素，不要用 document.getElementById。
    - storage：獨立持久化儲存，只有 4 個方法：storage.get(key, defaultValue)、storage.set(key, value)、storage.remove(key)、storage.clear()。不可使用 window.localStorage。
-   - host（選用）：host.getHistory(query, maxResults) 回傳 Promise<{ source, items }>、host.onHistoryChange(cb)。
+   - host：主頁提供的瀏覽器能力橋接 API（全為非同步 Promise，請務必改用 host 而非直接呼叫會被沙盒擋下的瀏覽器 API）：
+     · 剪貼簿：host.readClipboard() → Promise<string>、host.writeClipboard(text) → Promise<boolean>（請勿直接呼叫 navigator.clipboard，會被 MV3 沙盒擋下）
+     · 系統通知：host.notify(title, message) → Promise<boolean>
+     · 歷史紀錄：host.getHistory(query, max) → Promise<{ source, items }>、host.onHistoryChange(cb)
+     · 書籤／常用：host.getBookmarks(query, max) → Promise<Array<{id,title,url}>>、host.getTopSites() → Promise<Array<{title,url}>>
+     · 分頁管理：host.getTabs()、host.activateTab(tabId)、host.getRecentlyClosed(max)、host.restoreSession(sessionId)
+     · 選用權限 API（需使用者點擊確認授權，若回傳錯誤含 "PERMISSION_REQUIRED"，請於元件內顯示提示請使用者點右下角「確認授權」後重試）：
+       host.getDownloads(max)、host.fetchJson(httpsUrl)、host.fetchText(httpsUrl)
 2. 禁止事項（違反會被瀏覽器或 MV3 沙盒擋下）：
    - 禁止 import / export 語法與任何外部 CDN 套件（限純 HTML + CSS + Vanilla JS）。
    - 禁止 HTML 內聯事件（如 onclick="..."），一律在 js 中用 addEventListener 綁定，且按鈕加上 type="button"。
    - 禁止 window.alert / window.prompt / window.confirm（請直接在元件內做輸入框與按鈕）。
-   - 除非需求明確要求連線，否則請做純離線可運作的功能，不要對無 CORS 的網站呼叫 fetch。
+   - 禁止在沙盒內直接呼叫 navigator.clipboard（請改用 host.readClipboard / host.writeClipboard）；若需跨網域 API 請用 host.fetchJson(url) 並妥善處理 catch。
    - 若使用 setInterval，回呼第一行必須檢查：if (!root.host || !root.host.isConnected) { clearInterval(timer); return; }。
 3. 【背景底色與深淺主題適配規範（非常重要）】
    - 你的元件位於一張已由主頁套用色系底色（或半透明自訂桌布）的卡片內，且主頁隨時會在**深色與淺色 5 套色系**以及**自訂背景圖**間切換。
@@ -1065,8 +1088,8 @@ ${fence}
      · 次強調色：var(--color-accent-2)；錯誤色：var(--color-error)
    - 外層主頁已提供 36px 標題列，元件內部請妥善使用 flex / overflow-y: auto 或 clamp() 字級，確保在 ${safeW} × ${safeH} 格數內不裁切底部按鈕，且不加多餘陰影。
 
-【正確輸出最小範例】
-${fence}meta
+【方式 B 正確輸出最小範例】
+${fence}json
 {"name":"計數器","author":"AI","version":"1.0","defaultSize":{"w":2,"h":2}}
 ${fence}
 ${fence}html
