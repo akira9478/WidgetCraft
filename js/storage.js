@@ -147,32 +147,13 @@
     };
   }
 
-  function normalizeProfile(raw) {
-    const settings = raw.settings || {};
-    const cols = [12, 16, 20].includes(Number(settings.cols)) ? Number(settings.cols) : 16;
-    const rawRows = settings.rowsMode;
-    const rowsMode = [8, 9, 10, 12].includes(Number(rawRows)) ? Number(rawRows) : "auto";
-    const rawCell = settings.cellSize;
-    const cellSize = [56, 64, 72, 84, 96].includes(Number(rawCell)) ? Number(rawCell) : "auto";
-    const gap = Number(settings.gap) >= 4 && Number(settings.gap) <= 20 ? Number(settings.gap) : 8;
+  const MAX_PAGES = 12;
 
-    let palette = settings.palette;
-    if (!VALID_PALETTES.has(palette)) {
-      palette = settings.theme === "light" ? "furrow-paper" : "rim-night";
-    }
-
-    const bgImage = typeof settings.bgImage === "string" ? settings.bgImage.trim() : "";
-    const bgScrim = Number.isFinite(Number(settings.bgScrim))
-      ? Math.max(0, Math.min(85, Number(settings.bgScrim)))
-      : 45;
-    const surfaceAlpha = Number.isFinite(Number(settings.surfaceAlpha))
-      ? Math.max(65, Math.min(100, Number(settings.surfaceAlpha)))
-      : 100;
-
+  function normalizeWidgetList(rawWidgets, cols, rowsMode) {
     const placed = [];
     const maxRows = typeof rowsMode === "number" ? rowsMode : 12;
 
-    (raw.widgets || []).forEach((w) => {
+    (Array.isArray(rawWidgets) ? rawWidgets : []).forEach((w) => {
       let copy = JSON.parse(JSON.stringify(w));
       copy.id = copy.id || generateId("w");
       copy.w = Math.max(1, Math.min(cols, parseInt(copy.w, 10) || 1));
@@ -202,8 +183,74 @@
       placed.push(copy);
     });
 
+    return placed;
+  }
+
+  function sanitizePageName(name, fallback) {
+    const clean = typeof name === "string" ? name.trim().slice(0, 20) : "";
+    return clean || fallback || "主桌面";
+  }
+
+  function normalizeProfile(raw) {
+    const settings = (raw && raw.settings) || {};
+    const cols = [12, 16, 20].includes(Number(settings.cols)) ? Number(settings.cols) : 16;
+    const rowsMode =
+      settings.rowsMode === "auto"
+        ? "auto"
+        : Number.isFinite(Number(settings.rowsMode)) && Number(settings.rowsMode) >= 6
+          ? Math.min(16, Math.max(6, parseInt(settings.rowsMode, 10)))
+          : "auto";
+    const cellSize =
+      settings.cellSize === "auto"
+        ? "auto"
+        : [56, 64, 72, 84, 96].includes(Number(settings.cellSize))
+          ? Number(settings.cellSize)
+          : "auto";
+    const gap = Number.isFinite(Number(settings.gap))
+      ? Math.max(4, Math.min(20, Number(settings.gap)))
+      : 8;
+
+    let palette = typeof settings.palette === "string" ? settings.palette : "";
+    if (!VALID_PALETTES.has(palette)) {
+      palette = settings.theme === "light" ? "furrow-paper" : "rim-night";
+    }
+
+    const bgImage = typeof settings.bgImage === "string" ? settings.bgImage.trim() : "";
+    const bgScrim = Number.isFinite(Number(settings.bgScrim))
+      ? Math.max(0, Math.min(85, Number(settings.bgScrim)))
+      : 45;
+    const surfaceAlpha = Number.isFinite(Number(settings.surfaceAlpha))
+      ? Math.max(65, Math.min(100, Number(settings.surfaceAlpha)))
+      : 100;
+
+    let pages = [];
+    if (raw && Array.isArray(raw.pages) && raw.pages.length > 0) {
+      const usedIds = new Set();
+      raw.pages.slice(0, MAX_PAGES).forEach((p, idx) => {
+        let pid = typeof p.id === "string" && p.id.trim() ? p.id.trim() : generateId("page");
+        while (usedIds.has(pid)) pid = generateId("page");
+        usedIds.add(pid);
+        pages.push({
+          id: pid,
+          name: sanitizePageName(p.name, idx === 0 ? "主桌面" : `分頁 ${idx + 1}`),
+          widgets: normalizeWidgetList(p.widgets, cols, rowsMode)
+        });
+      });
+    } else {
+      pages = [
+        {
+          id: "page-main",
+          name: "主桌面",
+          widgets: normalizeWidgetList(raw && raw.widgets, cols, rowsMode)
+        }
+      ];
+    }
+
+    const reqActiveId = raw && typeof raw.activePageId === "string" ? raw.activePageId : "";
+    const activePage = pages.find((p) => p.id === reqActiveId) || pages[0];
+
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       settings: {
         cols,
         rowsMode,
@@ -214,7 +261,110 @@
         bgScrim,
         surfaceAlpha
       },
-      widgets: placed
+      activePageId: activePage.id,
+      pages,
+      widgets: activePage.widgets
+    };
+  }
+
+  function getActivePage(profile) {
+    if (!profile || typeof profile !== "object") return null;
+    if (!Array.isArray(profile.pages) || profile.pages.length === 0) {
+      profile.pages = [
+        {
+          id: "page-main",
+          name: "主桌面",
+          widgets: Array.isArray(profile.widgets) ? profile.widgets : []
+        }
+      ];
+      profile.activePageId = "page-main";
+    }
+    const page = profile.pages.find((p) => p.id === profile.activePageId) || profile.pages[0];
+    profile.activePageId = page.id;
+    profile.widgets = page.widgets;
+    return page;
+  }
+
+  function setActivePage(profile, pageId) {
+    if (!profile || !Array.isArray(profile.pages)) return getActivePage(profile);
+    const target = profile.pages.find((p) => p.id === pageId);
+    if (!target) return getActivePage(profile);
+    profile.activePageId = target.id;
+    profile.widgets = target.widgets;
+    return target;
+  }
+
+  function addPage(profile, name) {
+    getActivePage(profile);
+    if (profile.pages.length >= MAX_PAGES) return null;
+    const nextNum = profile.pages.length + 1;
+    const page = {
+      id: generateId("page"),
+      name: sanitizePageName(name, `分頁 ${nextNum}`),
+      widgets: []
+    };
+    profile.pages.push(page);
+    profile.activePageId = page.id;
+    profile.widgets = page.widgets;
+    return page;
+  }
+
+  function renamePage(profile, pageId, newName) {
+    getActivePage(profile);
+    const page = profile.pages.find((p) => p.id === pageId);
+    if (!page) return null;
+    const idx = profile.pages.indexOf(page);
+    page.name = sanitizePageName(newName, idx === 0 ? "主桌面" : `分頁 ${idx + 1}`);
+    return page;
+  }
+
+  function deletePage(profile, pageId) {
+    getActivePage(profile);
+    if (profile.pages.length <= 1) return { ok: false, error: "至少必須保留 1 個網格分頁。" };
+    const idx = profile.pages.findIndex((p) => p.id === pageId);
+    if (idx < 0) return { ok: false, error: "找不到指定分頁。" };
+
+    const removed = profile.pages.splice(idx, 1)[0];
+    (removed.widgets || []).forEach((w) => {
+      if (w && w.id) removeWidgetStorage(w.id);
+    });
+
+    const nextPage = profile.pages[Math.min(idx, profile.pages.length - 1)];
+    profile.activePageId = nextPage.id;
+    profile.widgets = nextPage.widgets;
+    return { ok: true, removed, activePage: nextPage };
+  }
+
+  function moveWidgetToPage(profile, widgetId, targetPageId, cols, rows) {
+    const fromPage = getActivePage(profile);
+    if (!fromPage || fromPage.id === targetPageId) return { ok: false, error: "元件已在該分頁中。" };
+    const toPage = profile.pages.find((p) => p.id === targetPageId);
+    if (!toPage) return { ok: false, error: "找不到目標分頁。" };
+
+    const idx = fromPage.widgets.findIndex((w) => w.id === widgetId);
+    if (idx < 0) return { ok: false, error: "找不到指定元件。" };
+
+    const [widget] = fromPage.widgets.splice(idx, 1);
+    const safeCols = cols || (profile.settings && profile.settings.cols) || 16;
+    const safeRows = rows || 10;
+    const slot = findFreeSlot(toPage.widgets, widget.w || 1, widget.h || 1, safeCols, safeRows);
+    widget.x = slot.x;
+    widget.y = slot.y;
+    toPage.widgets.push(widget);
+    profile.widgets = fromPage.widgets;
+    return { ok: true, widget, targetPage: toPage };
+  }
+
+  function serializeProfileForStorage(profile) {
+    const activePage = getActivePage(profile);
+    if (activePage && Array.isArray(profile.widgets) && activePage.widgets !== profile.widgets) {
+      activePage.widgets = profile.widgets;
+    }
+    return {
+      schemaVersion: 3,
+      settings: profile.settings,
+      activePageId: activePage ? activePage.id : "page-main",
+      pages: profile.pages
     };
   }
 
@@ -222,7 +372,7 @@
     try {
       const raw = global.localStorage.getItem(PROFILE_KEY);
       if (!raw) {
-        const def = WC.defaults.createDefaultProfile();
+        const def = normalizeProfile(WC.defaults.createDefaultProfile());
         saveProfile(def);
         return def;
       }
@@ -230,22 +380,24 @@
       const check = validateProfileObject(parsed);
       if (!check.valid) {
         console.warn("[WidgetCraft] Stored profile invalid, falling back to default:", check.error);
-        return WC.defaults.createDefaultProfile();
+        return normalizeProfile(WC.defaults.createDefaultProfile());
       }
-      // Persist any automatic legacy widget migration (clock/album/history -> custom-script)
-      if (JSON.stringify(parsed) !== JSON.stringify(check.profile)) {
+      // Persist automatic legacy migrations (single-page -> multi-page, legacy built-ins -> custom-script)
+      const normalizedSerialized = serializeProfileForStorage(check.profile);
+      if (JSON.stringify(parsed) !== JSON.stringify(normalizedSerialized)) {
         saveProfile(check.profile);
       }
       return check.profile;
     } catch (err) {
       console.error("[WidgetCraft] Failed to load profile:", err);
-      return WC.defaults.createDefaultProfile();
+      return normalizeProfile(WC.defaults.createDefaultProfile());
     }
   }
 
   function saveProfile(profile) {
     try {
-      global.localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+      const payload = serializeProfileForStorage(profile);
+      global.localStorage.setItem(PROFILE_KEY, JSON.stringify(payload));
       return true;
     } catch (err) {
       console.error("[WidgetCraft] Failed to save profile:", err);
@@ -255,7 +407,7 @@
 
   function resetProfile() {
     clearAllWidgetStorage();
-    const def = WC.defaults.createDefaultProfile();
+    const def = normalizeProfile(WC.defaults.createDefaultProfile());
     saveProfile(def);
     return def;
   }
@@ -503,29 +655,48 @@
     });
   }
 
+  function validateWidgetsArray(widgets, labelPrefix) {
+    if (!Array.isArray(widgets)) {
+      return { valid: false, error: `${labelPrefix}缺少有效的 widgets 陣列欄位。` };
+    }
+    for (let i = 0; i < widgets.length; i++) {
+      const w = widgets[i];
+      if (!w || typeof w !== "object") {
+        return { valid: false, error: `${labelPrefix}第 ${i + 1} 個元件不是有效物件。` };
+      }
+      if (!ALLOWED_WIDGET_TYPES.has(w.type)) {
+        return { valid: false, error: `${labelPrefix}第 ${i + 1} 個元件包含不支援的類型 "${w.type}"。` };
+      }
+      if (w.type === "custom-script") {
+        if (!w.package || typeof w.package !== "object" || w.package.widgetType !== "custom-script") {
+          return { valid: false, error: `${labelPrefix}第 ${i + 1} 個自訂微元件缺少標準 package 結構。` };
+        }
+      }
+    }
+    return { valid: true };
+  }
+
   function validateProfileObject(obj) {
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
       return { valid: false, error: "JSON 根節點必須為物件格式。" };
     }
     const profile = obj.profile && typeof obj.profile === "object" ? obj.profile : obj;
 
-    if (!Array.isArray(profile.widgets)) {
-      return { valid: false, error: "缺少有效的 widgets 陣列欄位。" };
-    }
-
-    for (let i = 0; i < profile.widgets.length; i++) {
-      const w = profile.widgets[i];
-      if (!w || typeof w !== "object") {
-        return { valid: false, error: `第 ${i + 1} 個元件不是有效物件。` };
+    if (Array.isArray(profile.pages)) {
+      if (profile.pages.length === 0) {
+        return { valid: false, error: "pages 陣列不可為空，至少需要 1 個分頁。" };
       }
-      if (!ALLOWED_WIDGET_TYPES.has(w.type)) {
-        return { valid: false, error: `第 ${i + 1} 個元件包含不支援的類型 "${w.type}"。` };
-      }
-      if (w.type === "custom-script") {
-        if (!w.package || typeof w.package !== "object" || w.package.widgetType !== "custom-script") {
-          return { valid: false, error: `第 ${i + 1} 個自訂微元件缺少標準 package 結構。` };
+      for (let p = 0; p < profile.pages.length; p++) {
+        const page = profile.pages[p];
+        if (!page || typeof page !== "object") {
+          return { valid: false, error: `第 ${p + 1} 個分頁不是有效物件。` };
         }
+        const check = validateWidgetsArray(page.widgets, `分頁「${page.name || p + 1}」`);
+        if (!check.valid) return check;
       }
+    } else {
+      const check = validateWidgetsArray(profile.widgets, "");
+      if (!check.valid) return check;
     }
 
     return {
@@ -537,12 +708,13 @@
   }
 
   function buildBackupPayload(profile) {
+    const normalized = normalizeProfile(profile);
     return {
       app: "WidgetCraft",
       format: "widgetcraft-profile-backup",
-      schemaVersion: 2,
+      schemaVersion: 3,
       exportedAt: new Date().toISOString(),
-      profile: normalizeProfile(profile),
+      profile: serializeProfileForStorage(normalized),
       widgetStorage: collectAllWidgetStorage(),
       customLibrary: loadCustomLibrary()
     };
@@ -570,11 +742,18 @@
   }
 
   WC.storage = {
+    MAX_PAGES,
     VALID_PALETTES,
     generateId,
     rectsOverlap,
     isPlacementValid,
     findFreeSlot,
+    getActivePage,
+    setActivePage,
+    addPage,
+    renamePage,
+    deletePage,
+    moveWidgetToPage,
     loadProfile,
     saveProfile,
     resetProfile,

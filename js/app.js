@@ -82,9 +82,118 @@
     return Boolean(document.querySelector(".modal-backdrop:not(.hidden)"));
   }
 
+  // ---------- Multi-Page Grid Tabs (Shared Settings, Per-Page Freeform Grid) ----------
+  function renderPageTabs() {
+    const listEl = document.getElementById("page-tabs-list");
+    const addBtn = document.getElementById("btn-add-page");
+    const nameInput = document.getElementById("page-name-input");
+    const delBtn = document.getElementById("btn-delete-page");
+    if (!listEl || !profile) return;
+
+    const activePage = WC.storage.getActivePage(profile);
+    listEl.innerHTML = "";
+
+    profile.pages.forEach((page) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "page-tab" + (page.id === activePage.id ? " active" : "");
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", page.id === activePage.id ? "true" : "false");
+      btn.textContent = page.name;
+      btn.title = `${page.name}（${page.widgets.length} 個元件）`;
+      btn.addEventListener("click", () => {
+        if (page.id !== profile.activePageId) {
+          switchPage(page.id);
+        }
+      });
+      listEl.appendChild(btn);
+    });
+
+    if (addBtn) {
+      addBtn.disabled = profile.pages.length >= WC.storage.MAX_PAGES;
+    }
+    if (nameInput && document.activeElement !== nameInput) {
+      nameInput.value = activePage.name;
+    }
+    if (delBtn) {
+      delBtn.disabled = profile.pages.length <= 1;
+    }
+  }
+
+  function switchPage(pageId) {
+    const target = WC.storage.setActivePage(profile, pageId);
+    if (!target) return;
+    selectedWidgetId = null;
+    gridEngine.setSelectedId(null);
+    persistAndRender();
+  }
+
+  function handleAddPage() {
+    const created = WC.storage.addPage(profile);
+    if (!created) {
+      showToast(`最多可建立 ${WC.storage.MAX_PAGES} 個網格分頁`, "error");
+      return;
+    }
+    selectedWidgetId = null;
+    gridEngine.setSelectedId(null);
+    persistAndRender();
+    showToast(`已新增並切換至「${created.name}」`, "success");
+  }
+
+  function handleRenameActivePage(nextName) {
+    const activePage = WC.storage.getActivePage(profile);
+    if (!activePage) return;
+    const prev = activePage.name;
+    const updated = WC.storage.renamePage(profile, activePage.id, nextName);
+    if (!updated) return;
+    const nameInput = document.getElementById("page-name-input");
+    if (nameInput) nameInput.value = updated.name;
+    if (updated.name !== prev) {
+      WC.storage.saveProfile(profile);
+      renderPageTabs();
+      showToast(`分頁已更名為「${updated.name}」`, "success");
+    }
+  }
+
+  function handleDeleteActivePage() {
+    const activePage = WC.storage.getActivePage(profile);
+    if (!activePage || profile.pages.length <= 1) return;
+    const count = activePage.widgets.length;
+    if (count > 0) {
+      const ok = global.confirm(
+        `分頁「${activePage.name}」內有 ${count} 個元件，刪除分頁將一併移除這些元件與其本機資料。確定刪除嗎？`
+      );
+      if (!ok) return;
+    }
+    const res = WC.storage.deletePage(profile, activePage.id);
+    if (!res.ok) {
+      showToast(res.error, "error");
+      return;
+    }
+    selectedWidgetId = null;
+    gridEngine.setSelectedId(null);
+    persistAndRender();
+    showToast(`已刪除分頁「${res.removed.name}」`, "info");
+  }
+
+  function handleMoveSelectedWidgetToPage(targetPageId) {
+    if (!selectedWidgetId || !targetPageId) return;
+    const dims = gridEngine.getDimensions();
+    const res = WC.storage.moveWidgetToPage(profile, selectedWidgetId, targetPageId, dims.cols, dims.rows);
+    if (!res.ok) {
+      showToast(res.error, "error");
+      return;
+    }
+    selectedWidgetId = null;
+    gridEngine.setSelectedId(null);
+    persistAndRender();
+    showToast(`已移至分頁「${res.targetPage.name}」`, "success");
+  }
+
   // ---------- Core State Operations ----------
   function persistAndRender() {
     WC.storage.saveProfile(profile);
+    renderPageTabs();
     gridEngine.render(profile);
     syncSelectedToolbar();
   }
@@ -131,6 +240,28 @@
       !WC.storage.isPlacementValid(profile.widgets, { x: w.x, y: w.y, w: w.w, h: w.h + 1 }, dims.cols, dims.rows, w.id);
 
     document.getElementById("sel-btn-share").classList.toggle("hidden", w.type !== "custom-script");
+
+    const moveSel = document.getElementById("sel-move-page");
+    if (moveSel) {
+      if (profile.pages.length > 1) {
+        moveSel.innerHTML = "";
+        const defOpt = document.createElement("option");
+        defOpt.value = "";
+        defOpt.textContent = "移至分頁…";
+        moveSel.appendChild(defOpt);
+        profile.pages.forEach((p) => {
+          if (p.id === profile.activePageId) return;
+          const opt = document.createElement("option");
+          opt.value = p.id;
+          opt.textContent = `移至「${p.name}」`;
+          moveSel.appendChild(opt);
+        });
+        moveSel.value = "";
+        moveSel.classList.remove("hidden");
+      } else {
+        moveSel.classList.add("hidden");
+      }
+    }
   }
 
   function toggleEditMode(forceState) {
@@ -186,7 +317,9 @@
     const title = WC.widgets.getWidgetDisplayTitle(w);
     if (!global.confirm(`確定要刪除元件「${title}」嗎？`)) return;
 
-    profile.widgets = profile.widgets.filter((item) => item.id !== widgetId);
+    const activePage = WC.storage.getActivePage(profile);
+    activePage.widgets = activePage.widgets.filter((item) => item.id !== widgetId);
+    profile.widgets = activePage.widgets;
     if (w.type === "custom-script") {
       WC.storage.removeWidgetStorage(widgetId);
     }
@@ -920,10 +1053,12 @@
           fb.textContent = "備份檔結構驗證失敗：" + check.error;
           return;
         }
-        const total = check.profile.widgets.length;
-        const customCount = check.profile.widgets.filter((w) => w.type === "custom-script").length;
+        const pageCount = check.profile.pages.length;
+        const allWidgets = check.profile.pages.reduce((acc, p) => acc.concat(p.widgets || []), []);
+        const total = allWidgets.length;
+        const customCount = allWidgets.filter((w) => w.type === "custom-script").length;
         const confirmed = global.confirm(
-          `驗證通過！此備份包含 ${total} 個元件（含 ${customCount} 個自訂微元件）與 ${check.profile.settings.cols} 欄網格設定。\n\n確定要覆蓋目前本地設定並立即還原桌面嗎？`
+          `驗證通過！此備份包含 ${pageCount} 個分頁、共 ${total} 個元件（含 ${customCount} 個自訂微元件）與 ${check.profile.settings.cols} 欄網格設定。\n\n確定要覆蓋目前本地設定並立即還原桌面嗎？`
         );
         if (!confirmed) {
           fb.className = "validation-box ok";
@@ -931,6 +1066,7 @@
           return;
         }
         profile = check.profile;
+        selectedWidgetId = null;
         WC.storage.saveProfile(profile);
         if (check.widgetStorage) {
           WC.storage.restoreAllWidgetStorage(check.widgetStorage);
@@ -938,7 +1074,9 @@
         if (check.customLibrary) {
           WC.storage.saveCustomLibrary(check.customLibrary);
         }
+        renderPageTabs();
         gridEngine.render(profile);
+        syncSelectedToolbar();
         closeModal("modal-profile");
         showToast("已成功還原完整設定檔", "success");
       } catch (err) {
@@ -1314,11 +1452,33 @@
       if (file) handleImportProfileFile(file);
     });
 
+    document.getElementById("btn-add-page").addEventListener("click", handleAddPage);
+
+    const pageNameInput = document.getElementById("page-name-input");
+    pageNameInput.addEventListener("change", () => handleRenameActivePage(pageNameInput.value));
+    pageNameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        pageNameInput.blur();
+      }
+    });
+
+    document.getElementById("btn-delete-page").addEventListener("click", handleDeleteActivePage);
+
+    const selMovePage = document.getElementById("sel-move-page");
+    selMovePage.addEventListener("change", () => {
+      if (selMovePage.value) {
+        handleMoveSelectedWidgetToPage(selMovePage.value);
+      }
+    });
+
     document.getElementById("btn-reset-default").addEventListener("click", () => {
       if (!global.confirm("確定要清除目前的本地設定並重設為預設桌面版面嗎？")) return;
       profile = WC.storage.resetProfile();
       selectedWidgetId = null;
+      renderPageTabs();
       gridEngine.render(profile);
+      syncSelectedToolbar();
       closeModal("modal-profile");
     });
 
@@ -1376,13 +1536,16 @@
         onResetDefault: () => {
           profile = WC.storage.resetProfile();
           selectedWidgetId = null;
+          renderPageTabs();
           gridEngine.render(profile);
+          syncSelectedToolbar();
         },
         onSilentSave: () => WC.storage.saveProfile(profile)
       }
     });
 
     bindEvents();
+    renderPageTabs();
     gridEngine.render(profile);
   }
 

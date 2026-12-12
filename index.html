@@ -29,6 +29,15 @@
         </div>
       </div>
 
+      <nav class="page-tabs-nav" id="page-tabs-nav" aria-label="網格分頁切換">
+        <div class="page-tabs-list" id="page-tabs-list" role="tablist"></div>
+        <button type="button" class="page-tab-add" id="btn-add-page" title="新增空白網格分頁" aria-label="新增網格分頁">
+          <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M8 3v10M3 8h10" />
+          </svg>
+        </button>
+      </nav>
+
       <div class="topbar-actions">
         <button type="button" class="btn btn-primary" id="btn-add-widget" title="開啟新增元件抽屜">
           <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -73,7 +82,12 @@
     <div class="edit-banner-inner">
       <div class="edit-banner-info" id="edit-idle-hint">
         <span class="edit-mode-tag">自由排版模式</span>
-        <span class="edit-banner-hint">拖曳元件放到任意空格，拖拉右下角調整大小，點擊任一元件即可在上方編輯或刪除</span>
+        <div class="page-edit-controls" id="page-edit-controls">
+          <label class="page-edit-label" for="page-name-input">分頁名稱</label>
+          <input type="text" id="page-name-input" class="page-name-input" maxlength="20" placeholder="分頁名稱" />
+          <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-delete-page">刪除此分頁</button>
+        </div>
+        <span class="edit-banner-hint">拖曳元件放到任意空格，拖拉右下角調整大小，點擊任一元件即可編輯或跨頁搬移</span>
       </div>
 
       <div class="selected-toolbar hidden" id="selected-toolbar">
@@ -105,6 +119,8 @@
           </svg>
           <span>分享 JSON</span>
         </button>
+
+        <select id="sel-move-page" class="page-move-select hidden" aria-label="移動元件至其他分頁"></select>
 
         <button type="button" class="btn btn-danger-ghost btn-sm" id="sel-btn-delete">
           <svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
