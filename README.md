@@ -113,13 +113,14 @@
 
 ## 線上展示與連結分享（GitHub Pages 選用）
 
-日常作為瀏覽器新分頁仍以**方式一（本機擴充套件）**為主；若你同時啟用 GitHub Pages 作為線上互動展示站與微元件樣板分享入口，獨立模組 `js/web-share.js` 會自動偵測 `http:` / `https:` 網頁環境並啟用以下能力（於本機擴充套件 `chrome-extension:` 與 `file://` 環境完全休眠，不影響原程式碼邏輯）：
+日常作為瀏覽器新分頁仍以**方式一（本機擴充套件）**為主；若你同時啟用 GitHub Pages 作為線上互動展示站與微元件樣板分享入口，獨立模組 `js/web-share.js` 會自動偵測 `https://*.github.io`（及本機預覽用的 `localhost:3000` / `127.0.0.1:3000`）並啟用以下能力；在 Chrome/Edge 擴充套件（`chrome-extension:`）、`file://` 與其他非白名單網域／埠號環境皆完全休眠，不影響原程式碼邏輯：
 
-- **網址 Hash 壓縮分享（類 Vue SFC Playground）**：在展示頁開啟任一自訂微元件的「分享」抽屜時，會多出「複製分享連結」按鈕，利用瀏覽器原生 `deflate-raw` 壓縮與 Base64URL 編碼產生 `#wc-widget=v1z.<payload>` 網址（純前端運算、無後端伺服器，且 `#hash` 不會送到伺服器，不受 URL Query 長度限制）。
-- **多層防 XSS 與外洩隔離（不影響即時展示）**：
-  - **無外網孤島預覽**：開啟分享連結會立即於無 `allow-same-origin` 的 `<iframe sandbox="allow-scripts">` 顯示預覽，並內嵌嚴格 CSP（`connect-src 'none'`、`img-src data: blob:`、`form-action 'none'`），阻斷所有對外連線、表單提交與主頁資料讀取。
-  - **展示桌面全面隔離**：在 `http:` / `https:` 展示環境下，即使點選「安裝到此展示桌面」，所有微元件仍會強制在無 `allow-same-origin` 的隔離沙盒與 `connect-src 'none'` CSP 中執行，完全不會暴露同網域 `*.github.io` 的 `localStorage` 或主頁 DOM。
-  - **靜態風險掃描與原始碼檢視**：預覽抽屜會自動掃描外連 API、密碼表單、Cookie/`localStorage` 存取與混淆語法並顯示風險提醒，同時附上完整的 `JS` / `HTML` / `CSS` 原始碼供核對後再下載 `.widget.json` 或複製 JSON。
+- **純前端精簡 Hash 分享（類 Vue SFC Playground，零第三方服務）**：在展示頁開啟任一自訂微元件的「分享」抽屜時，會多出「複製分享連結」按鈕，透過精簡欄位編碼、瀏覽器原生 `deflate-raw` 壓縮與 Base64URL 產生 `#wc-widget=v2z.<payload>` 網址（相容舊版 `v1z` / `v1b`；純前端運算、不經任何第三方服務，且 `#hash` 不會送到伺服器）。
+- **原網格單一元件隔離預覽與多層防 XSS（不影響原展示桌面）**：
+  - **原網格版面呈現（無安裝按鈕）**：開啟分享連結時保留原本的頂部列、色系桌布與正方形單位網格，僅暫時隱藏其他桌面元件、於網格中央單獨呈現該分享微元件（不寫入 `localStorage`）；頂部工具列提供「檢視原始碼」、「複製 JSON」、「下載 `.widget.json`」與「回到原桌面」。
+  - **隔離沙盒（支援 HTTPS 媒體與公開 API）**：預覽與線上展示桌面皆強制運行於無 `allow-same-origin` 的 `<iframe sandbox="allow-scripts">` 並啟用 `no-referrer`；允許 `https:` 圖片、字體與公開 API 呼叫（支援相簿圖床、天氣、匯率等微元件即時展示），同時嚴格封鎖 `localStorage`/Cookie 讀取、外部 `<script>`、內嵌 `<iframe>`、表單提交與整頁跳轉。
+  - **外部網址自動擷取與靜態風險掃描**：自動從微元件 HTML / CSS / JS 中擷取所有外部網域與完整網址，於上方分享列與「檢視原始碼」抽屜中逐一列出告知，並同步標示外連 API、密碼表單、敏感存取與混淆語法提醒。
+  - **第三方分享內容免責聲明**：透過 `#wc-widget=...` 載入之微元件皆為分享者提供的第三方程式碼，非 WidgetCraft 官方內容；預覽雖運行於隔離沙盒，請勿於未知微元件中輸入帳號密碼或個人敏感資料，匯入本機擴充套件前請先檢視完整原始碼。
 
 ---
 

@@ -2004,13 +2004,182 @@ body.edit-mode .widget-edit-overlay {
 .toast.error::before { background-color: var(--color-error); }
 .toast.info::before { background-color: var(--color-accent); }
 
-/* Web / GitHub Pages Shared Widget Preview Drawer (inactive in Extension & file://) */
-.webshare-stage {
-  margin-bottom: var(--space-md);
+/* Web / GitHub Pages Native Grid-Stage Isolated Shared Widget Showcase (inactive in Extension & file://) */
+body.webshare-mode .workspace {
+  align-items: center;
 }
 
-.webshare-code-tabs {
-  margin-top: var(--space-md);
+body.webshare-mode .webshare-guides {
+  display: grid;
+  opacity: 0.45;
+}
+
+body.webshare-mode #btn-add-widget,
+body.webshare-mode #btn-edit-mode {
+  display: none;
+}
+
+.webshare-banner {
+  position: relative;
+  z-index: var(--z-sticky);
+  background-color: var(--color-paper-2);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  flex-shrink: 0;
+}
+
+.webshare-banner-inner {
+  width: 100%;
+  padding: var(--space-xs) var(--space-lg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+}
+
+.webshare-banner-info {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.webshare-mode-tag {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  padding: var(--space-3xs) var(--space-xs);
+  background-color: var(--color-accent-2);
+  color: var(--color-accent-2-ink);
+  white-space: nowrap;
+}
+
+.webshare-banner-meta {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.webshare-risk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 28px;
+  padding: 0 var(--space-xs);
+  background-color: var(--color-paper-3);
+  border: var(--rule-hair) solid var(--color-rule);
+  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out);
+}
+
+.webshare-risk-pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  background-color: var(--color-success);
+}
+
+.webshare-risk-pill.is-warn {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.webshare-risk-pill.is-warn::before {
+  background-color: var(--color-accent);
+}
+
+.webshare-risk-pill.is-high {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.webshare-risk-pill.is-high::before {
+  background-color: var(--color-error);
+}
+
+.webshare-risk-pill:hover {
+  background-color: var(--color-paper-hover);
+}
+
+.webshare-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.webshare-risk-strip {
+  padding: var(--space-2xs) var(--space-lg);
+  border-top: var(--rule-hair) solid var(--color-rule-2);
+  background-color: var(--color-paper-3);
+  font-size: var(--text-xs);
+  color: var(--color-accent);
+  line-height: 1.45;
+}
+
+.webshare-risk-strip.is-high {
+  color: var(--color-error);
+}
+
+.webshare-disclaimer-strip {
+  padding: var(--space-2xs) var(--space-lg);
+  border-top: var(--rule-hair) solid var(--color-rule-2);
+  background-color: var(--color-paper);
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+
+.webshare-url-title {
+  margin-top: var(--space-sm);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-ink-2);
+}
+
+.webshare-url-list {
+  margin: var(--space-2xs) 0 0;
+  padding-left: var(--space-md);
+  max-height: 112px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  font-size: var(--text-xs);
+  color: var(--color-ink-2);
+}
+
+.webshare-url-list code {
+  font-family: var(--font-outlier);
+  word-break: break-all;
+  color: var(--color-ink);
+}
+
+.webshare-card-tag {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.webshare-src-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.webshare-code-full {
+  flex: 1 1 auto;
+  min-height: 260px;
+  resize: none;
 }
 
 .webshare-risk {
@@ -2146,6 +2315,13 @@ body.edit-mode .widget-edit-overlay {
 
   .form-row-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .webshare-banner-inner,
+  .webshare-risk-strip,
+  .webshare-disclaimer-strip {
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
   }
 }
 

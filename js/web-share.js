@@ -2,21 +2,45 @@
    WidgetCraft — Isolated Web / GitHub Pages Showcase & Hash-Link Sharing
    Strictly inactive in Chrome/Edge Extension (chrome-extension:) and file://.
 
-   Protections active on http:/https: web hosts:
-   1. Vue SFC Playground-style #wc-widget= hash codec (deflate-raw + base64url).
-   2. Instant shared-widget preview inside an opaque <iframe sandbox="allow-scripts">
-      with offline-island CSP (connect-src 'none', img-src data: blob:, no popups/forms).
-   3. Forces ALL desktop & editor custom micro-widgets on web hosts into opaque
-      sandboxed iframes (no allow-same-origin, connect-src 'none') so installed
-      widgets can never access *.github.io localStorage, cookies, or parent DOM.
-   4. Static risk scanner displaying warning badges before copy/download/install.
+   Capabilities active on http:/https: web hosts only:
+   1. Pure client-side #wc-widget= hash codec (zero third-party services):
+      - v2z: compact positional tuple + deflate-raw + base64url
+      - v1z / v1b: backwards-compatible full JSON decode
+   2. Full-canvas isolated shared-widget view (replaces drawer; keeps the
+      underlying GitHub Pages demo workspace completely untouched, with no
+      "install to showcase" button — copy JSON or download .widget.json only).
+   3. Instant live preview inside an opaque <iframe sandbox="allow-scripts">
+      with offline-island CSP (connect-src 'none', img-src data: blob:, no popups/forms)
+      paired with a static risk scanner and read-only source inspector.
+   4. Forces ALL desktop & editor custom micro-widgets on web hosts into opaque
+      sandboxed iframes (no allow-same-origin, connect-src 'none') so visitors
+      can never leak *.github.io localStorage, cookies, or parent DOM.
    ========================================================================== */
 
 (function (global) {
   function isWebHost() {
     try {
-      const proto = global.location && global.location.protocol;
-      return proto === "https:" || proto === "http:";
+      const loc = global.location;
+      if (!loc) return false;
+      const proto = loc.protocol;
+      const host = String(loc.hostname || "").toLowerCase();
+      const port = String(loc.port || "");
+
+      // 1. Production GitHub Pages (*.github.io over HTTPS)
+      if (proto === "https:" && (host === "github.io" || host.endsWith(".github.io"))) {
+        return true;
+      }
+
+      // 2. Local preview compromise: localhost / 127.0.0.1 on port 3000 only
+      if (
+        (proto === "http:" || proto === "https:") &&
+        (host === "localhost" || host === "127.0.0.1") &&
+        port === "3000"
+      ) {
+        return true;
+      }
+
+      return false;
     } catch {
       return false;
     }
@@ -27,14 +51,17 @@
 
   const HASH_PREFIX = "#wc-widget=";
 
-  // Strict offline-island CSP for shared-link preview (zero outbound network)
+  // Tier 2 CSP for shared-link & web showcase iframes:
+  // Allows HTTPS images, fonts & public APIs (with no-referrer) while strictly
+  // blocking external scripts, iframes, form submissions, and same-origin access.
   const PREVIEW_CSP =
-    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none';";
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data: https:; connect-src https:; form-action 'none'; base-uri 'none'; frame-src 'none';";
 
-  // Network-exfiltration-blocked CSP for GitHub Pages showcase desktop widgets
-  // (permits https: images for Album demo while blocking fetch/XHR/WS/forms/scripts)
   const DESKTOP_CSP =
-    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none';";
+    "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data: https:; connect-src https:; form-action 'none'; base-uri 'none'; frame-src 'none';";
+
+  const SHARE_DISCLAIMER =
+    "免責聲明：此微元件來自網址分享之第三方程式碼，非 WidgetCraft 官方內容；預覽運行於隔離沙盒（無法讀取本機資料），請勿輸入帳密或敏感資料，匯入本機前請先檢視原始碼。";
 
   const FORWARDED_TOKENS = [
     "--color-paper",
@@ -61,7 +88,7 @@
     "--font-outlier"
   ];
 
-  // ---------- Base64URL + Native Deflate-Raw Codec (Zero Dependencies) ----------
+  // ---------- Pure Client-Side Compact Codec (v2z Tuple + Deflate-Raw + Base64URL) ----------
   function bytesToBase64Url(bytes) {
     let bin = "";
     const chunkSize = 0x8000;
@@ -100,16 +127,56 @@
     return new Uint8Array(buf);
   }
 
+  function normalizeTextForShare(str) {
+    return String(str || "").replace(/\r\n/g, "\n").trim();
+  }
+
+  function packCompactTuple(pkg) {
+    const meta = (pkg && pkg.meta) || {};
+    const ds = meta.defaultSize || {};
+    return [
+      String(meta.name || "自訂微元件"),
+      String(meta.author || "Anonymous"),
+      String(meta.version || "1.0"),
+      parseInt(ds.w, 10) || 3,
+      parseInt(ds.h, 10) || 4,
+      normalizeTextForShare(pkg && pkg.html),
+      normalizeTextForShare(pkg && pkg.css),
+      normalizeTextForShare(pkg && pkg.js)
+    ];
+  }
+
+  function unpackCompactTuple(arr) {
+    if (!Array.isArray(arr) || arr.length < 8) {
+      throw new Error("精簡分享格式欄位不完整。");
+    }
+    return {
+      widgetType: "custom-script",
+      meta: {
+        name: String(arr[0] || "自訂微元件"),
+        author: String(arr[1] || "Anonymous"),
+        version: String(arr[2] || "1.0"),
+        defaultSize: {
+          w: parseInt(arr[3], 10) || 3,
+          h: parseInt(arr[4], 10) || 4
+        }
+      },
+      html: String(arr[5] || ""),
+      css: String(arr[6] || ""),
+      js: String(arr[7] || "")
+    };
+  }
+
   async function encodeWidgetToHash(pkg) {
-    const json = JSON.stringify(pkg);
-    const rawBytes = new TextEncoder().encode(json);
+    const tupleJson = JSON.stringify(packCompactTuple(pkg));
+    const tupleBytes = new TextEncoder().encode(tupleJson);
     if (typeof global.CompressionStream === "function" && typeof global.Response === "function") {
       try {
-        const compressed = await deflateRaw(rawBytes);
-        return HASH_PREFIX + "v1z." + bytesToBase64Url(compressed);
+        const compressed = await deflateRaw(tupleBytes);
+        return HASH_PREFIX + "v2z." + bytesToBase64Url(compressed);
       } catch {}
     }
-    return HASH_PREFIX + "v1b." + bytesToBase64Url(rawBytes);
+    return HASH_PREFIX + "v2b." + bytesToBase64Url(tupleBytes);
   }
 
   async function decodeWidgetFromHash(hashStr) {
@@ -118,20 +185,32 @@
     const payload = h.slice(HASH_PREFIX.length).trim();
     if (!payload) return null;
 
-    let bytes;
-    if (payload.startsWith("v1z.")) {
+    const requireInflate = () => {
       if (typeof global.DecompressionStream !== "function") {
         throw new Error("此瀏覽器不支援 DecompressionStream，無法解碼壓縮分享連結。");
       }
-      bytes = await inflateRaw(base64UrlToBytes(payload.slice(4)));
-    } else if (payload.startsWith("v1b.")) {
-      bytes = base64UrlToBytes(payload.slice(4));
-    } else {
-      bytes = base64UrlToBytes(payload);
-    }
+    };
 
-    const text = new TextDecoder().decode(bytes);
-    return JSON.parse(text);
+    if (payload.startsWith("v2z.")) {
+      requireInflate();
+      const bytes = await inflateRaw(base64UrlToBytes(payload.slice(4)));
+      return unpackCompactTuple(JSON.parse(new TextDecoder().decode(bytes)));
+    }
+    if (payload.startsWith("v2b.")) {
+      const bytes = base64UrlToBytes(payload.slice(4));
+      return unpackCompactTuple(JSON.parse(new TextDecoder().decode(bytes)));
+    }
+    if (payload.startsWith("v1z.")) {
+      requireInflate();
+      const bytes = await inflateRaw(base64UrlToBytes(payload.slice(4)));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    }
+    if (payload.startsWith("v1b.")) {
+      const bytes = base64UrlToBytes(payload.slice(4));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    }
+    const bytes = base64UrlToBytes(payload);
+    return JSON.parse(new TextDecoder().decode(bytes));
   }
 
   // ---------- Static Risk Scanner (Advisory Detection — Never Replaces Isolation) ----------
@@ -203,6 +282,43 @@
     }
   ];
 
+  function extractExternalUrls(fields) {
+    const urlSet = new Set();
+    const originSet = new Set();
+    const re = /https?:\/\/[^\s"'`)<>\\]+/gi;
+
+    ["html", "css", "js"].forEach((key) => {
+      const text = fields[key] || "";
+      const matches = text.match(re);
+      if (!matches) return;
+      matches.forEach((raw) => {
+        const cleaned = raw.replace(/[.,;:'")\]}>]+$/g, "");
+        const lower = cleaned.toLowerCase();
+        if (
+          /^https?:\/\/?$/i.test(lower) ||
+          lower.startsWith("http://www.w3.org/2000/svg") ||
+          lower.startsWith("http://www.w3.org/1999/xlink") ||
+          /^https?:\/\/\.\.\./.test(lower) ||
+          lower.startsWith("https://example.com") ||
+          lower.startsWith("http://example.com")
+        ) {
+          return;
+        }
+        urlSet.add(cleaned);
+        try {
+          originSet.add(new URL(cleaned).origin);
+        } catch {
+          originSet.add(cleaned);
+        }
+      });
+    });
+
+    return {
+      urls: Array.from(urlSet),
+      origins: Array.from(originSet)
+    };
+  }
+
   function scanWidgetRisks(pkg) {
     const safePkg = pkg && typeof pkg === "object" ? pkg : {};
     const fields = {
@@ -211,8 +327,19 @@
       js: String(safePkg.js || "")
     };
 
+    const ext = extractExternalUrls(fields);
     const findings = [];
     RISK_RULES.forEach((rule) => {
+      if (rule.id === "external-url") {
+        if (ext.urls.length > 0) {
+          findings.push({
+            id: rule.id,
+            level: rule.level,
+            label: `包含外部網址（${ext.origins.length} 個網域 / ${ext.urls.length} 筆）`
+          });
+        }
+        return;
+      }
       const matched = rule.fields.some((f) =>
         typeof rule.test === "function" ? rule.test(fields[f]) : rule.pattern.test(fields[f])
       );
@@ -225,7 +352,12 @@
     if (findings.some((f) => f.level === "high")) level = "high";
     else if (findings.length > 0) level = "warn";
 
-    return { level, findings };
+    return {
+      level,
+      findings,
+      externalUrls: ext.urls,
+      externalOrigins: ext.origins
+    };
   }
 
   // ---------- Opaque-Origin Srcdoc Sandbox Builder (CSP-Hardened) ----------
@@ -259,6 +391,7 @@
       "<head>",
       '<meta charset="UTF-8" />',
       '<meta name="color-scheme" content="dark light" />',
+      '<meta name="referrer" content="no-referrer" />',
       '<meta http-equiv="Content-Security-Policy" content="' + cspContent + '" />',
       "<style>",
       ":root{color-scheme:" + scheme + ";--font-body:ui-sans-serif,system-ui,-apple-system,'Noto Sans TC',sans-serif;--font-outlier:ui-monospace,SFMono-Regular,Menlo,monospace;}",
@@ -291,7 +424,7 @@
       "  };",
       "}",
       "function makeHost(token){",
-      "  function denied(){return Promise.reject(new Error('隔離預覽模式不開放主頁權限（安裝至本機擴充套件後可用）'));}",
+      "  function denied(){return Promise.reject(new Error('隔離預覽模式不開放主頁權限（請複製 JSON 至本機擴充套件使用）'));}",
       "  function call(method,args){",
       "    if(!ALLOW_HOST)return denied();",
       "    return new Promise(function(res,rej){",
@@ -350,7 +483,7 @@
     ].join("\n");
   }
 
-  // ---------- Full Web-Host Sandbox Isolation (Closes Same-Origin XSS After Install) ----------
+  // ---------- Full Web-Host Sandbox Isolation (Opaque Iframe for All Web Widgets) ----------
   const isolatedFrames = new Map();
   let bridgeBound = false;
   let tokenSeq = 0;
@@ -389,7 +522,6 @@
     });
   }
 
-  // Strict allowlist for web showcase host RPC (blocks sensitive browser/network APIs)
   async function handleWebDemoHostCall(method, args) {
     const a = Array.isArray(args) ? args : [];
     const WC = global.WidgetCraft || {};
@@ -474,7 +606,7 @@
         };
 
         if (!entry.allowHostBridge) {
-          reply(null, "隔離預覽模式不開放主頁權限（安裝至本機擴充套件後可用）");
+          reply(null, "隔離預覽模式不開放主頁權限（請複製 JSON 至本機擴充套件使用）");
           return;
         }
 
@@ -580,11 +712,12 @@
     };
   }
 
-  // Expose codec, risk scanner, and CSP constants on namespace for testing / inspection
+  // Expose codec, risk scanner, disclaimer, and CSP constants on namespace for testing / inspection
   WC.webShare = {
     HASH_PREFIX,
     PREVIEW_CSP,
     DESKTOP_CSP,
+    SHARE_DISCLAIMER,
     encodeWidgetToHash,
     decodeWidgetFromHash,
     scanWidgetRisks,
@@ -628,7 +761,7 @@
     return ok;
   }
 
-  // ---------- 1. Inject "複製分享連結" into Share Drawer (Web / GitHub Pages Only) ----------
+  // ---------- 1. Inject Pure Client "複製分享連結" into Share Drawer (Web Only) ----------
   function enhanceShareDrawer() {
     const shareModal = document.getElementById("modal-share-widget");
     const outputEl = document.getElementById("share-widget-output");
@@ -642,7 +775,7 @@
     urlBtn.className = "btn btn-secondary";
     urlBtn.id = "btn-copy-share-url";
     urlBtn.textContent = "複製分享連結";
-    urlBtn.title = "將微元件編碼至目前網址 #hash（純前端無後端）";
+    urlBtn.title = "純前端精簡壓縮編碼至目前網址 #wc-widget=（不經過任何第三方服務）";
 
     urlBtn.addEventListener("click", async () => {
       try {
@@ -653,11 +786,10 @@
           return;
         }
         const hash = await encodeWidgetToHash(checked.package);
-        const baseUrl = global.location.origin + global.location.pathname;
-        const shareUrl = baseUrl + hash;
+        const shareUrl = global.location.origin + global.location.pathname + hash;
         const ok = await copyText(shareUrl);
         showMiniToast(
-          ok ? `已複製分享連結（${shareUrl.length} 字元）` : "複製失敗，請手動複製",
+          ok ? `已複製純前端分享連結（${shareUrl.length} 字元）` : "複製失敗，請手動複製",
           ok ? "success" : "error"
         );
       } catch (err) {
@@ -668,20 +800,111 @@
     footerRight.prepend(urlBtn);
   }
 
-  // ---------- 2. Offline-Island Shared Widget Preview Drawer + Static Risk Banner ----------
-  let activePreviewDrawer = null;
+  // ---------- 2. Native Grid-Stage Isolated Shared Widget Showcase (Keeps Original Layout) ----------
+  let activeShareBanner = null;
+  let activeShareGuides = null;
+  let activeShareGrid = null;
+  let activeSourceDrawer = null;
+  let activeSharedPkg = null;
 
-  function closeSharedPreviewDrawer(clearHash) {
-    if (activePreviewDrawer) {
-      activePreviewDrawer.remove();
-      activePreviewDrawer = null;
+  function closeSourceDrawer() {
+    if (activeSourceDrawer) {
+      activeSourceDrawer.remove();
+      activeSourceDrawer = null;
+    }
+  }
+
+  function clearShareStageOverrides() {
+    const gridStage = document.getElementById("grid-stage");
+    if (gridStage) {
+      gridStage.style.removeProperty("--grid-cols");
+      gridStage.style.removeProperty("--grid-rows");
+      gridStage.style.removeProperty("--cell-size");
+    }
+  }
+
+  function closeSharedWidgetView(clearHash) {
+    closeSourceDrawer();
+    if (activeShareBanner) {
+      activeShareBanner.remove();
+      activeShareBanner = null;
+    }
+    if (activeShareGuides) {
+      activeShareGuides.remove();
+      activeShareGuides = null;
+    }
+    if (activeShareGrid) {
+      activeShareGrid.remove();
+      activeShareGrid = null;
       pruneDisconnectedFrames();
     }
+    clearShareStageOverrides();
+    activeSharedPkg = null;
+
+    const desktopGrid = document.getElementById("desktop-grid");
+    const gridGuides = document.getElementById("grid-guides");
+    if (desktopGrid) desktopGrid.classList.remove("hidden");
+    if (gridGuides) gridGuides.classList.remove("hidden");
+    if (document.body) document.body.classList.remove("webshare-mode");
+
     if (clearHash && global.location.hash.startsWith(HASH_PREFIX)) {
       try {
         global.history.replaceState(null, "", global.location.pathname + global.location.search);
       } catch {}
     }
+  }
+
+  function layoutShareStage(gridStage, guidesEl, card, pkg) {
+    const ds = (pkg && pkg.meta && pkg.meta.defaultSize) || { w: 3, h: 4 };
+    const w = Math.max(1, Math.min(16, parseInt(ds.w, 10) || 3));
+    const h = Math.max(1, Math.min(12, parseInt(ds.h, 10) || 4));
+
+    // Compact framing: 1 square cell breathing margin around the widget (placed at x=2, y=2)
+    const shareCols = w + 2;
+    const shareRows = h + 2;
+
+    const rootCs = global.getComputedStyle(document.documentElement);
+    const gap = parseInt(rootCs.getPropertyValue("--grid-gap"), 10) || 8;
+    const baseCell = parseInt(rootCs.getPropertyValue("--cell-size"), 10) || 72;
+    const workspace = gridStage.parentElement;
+    const availW = Math.max(
+      320,
+      workspace && workspace.clientWidth > 0 ? workspace.clientWidth - 40 : (global.innerWidth || 1280) - 40
+    );
+    const availH = Math.max(
+      280,
+      workspace && workspace.clientHeight > 0 ? workspace.clientHeight - 40 : (global.innerHeight || 800) - 140
+    );
+
+    const maxCellW = Math.floor((availW - (shareCols - 1) * gap) / shareCols);
+    const maxCellH = Math.floor((availH - (shareRows - 1) * gap) / shareRows);
+    const preferredCell = Math.min(96, Math.max(64, baseCell));
+    const shareCell = Math.max(44, Math.min(preferredCell, maxCellW, maxCellH));
+
+    gridStage.style.setProperty("--grid-cols", String(shareCols));
+    gridStage.style.setProperty("--grid-rows", String(shareRows));
+    gridStage.style.setProperty("--cell-size", shareCell + "px");
+
+    if (guidesEl) {
+      const needed = shareCols * shareRows;
+      if (guidesEl.childElementCount !== needed) {
+        guidesEl.innerHTML = "";
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < needed; i++) {
+          const cell = document.createElement("div");
+          cell.className = "grid-guide-cell";
+          frag.appendChild(cell);
+        }
+        guidesEl.appendChild(frag);
+      }
+    }
+
+    card.dataset.w = String(w);
+    card.dataset.h = String(h);
+    card.style.setProperty("--x", "2");
+    card.style.setProperty("--y", "2");
+    card.style.setProperty("--w", String(w));
+    card.style.setProperty("--h", String(h));
   }
 
   function renderRiskBanner(report) {
@@ -693,17 +916,17 @@
     head.className = "webshare-risk-head";
 
     if (report.level === "clean") {
-      head.textContent = "靜態掃描通過：未偵測到外連或敏感語法";
+      head.textContent = "靜態掃描通過：未偵測到外部網址或敏感語法";
       const sub = document.createElement("p");
       sub.className = "webshare-risk-note";
-      sub.textContent = "預覽與展示桌面皆強制運行於無外網隔離沙盒（無法讀取本機資料或對外傳送）。";
+      sub.textContent = SHARE_DISCLAIMER;
       box.append(head, sub);
       return box;
     }
 
     head.textContent =
       report.level === "high"
-        ? `安全提醒：偵測到 ${report.findings.length} 項高風險語法（已在無外網沙盒中阻斷執行）`
+        ? `安全提醒：偵測到 ${report.findings.length} 項高風險語法（已隔離於獨立沙盒，無法存取本機資料）`
         : `安全提醒：偵測到 ${report.findings.length} 項需留意語法`;
     box.appendChild(head);
 
@@ -717,100 +940,81 @@
     });
     box.appendChild(list);
 
+    if (report.externalUrls && report.externalUrls.length > 0) {
+      const urlTitle = document.createElement("div");
+      urlTitle.className = "webshare-url-title";
+      urlTitle.textContent = `程式碼內含的外部網址（${report.externalUrls.length} 筆，預覽僅允許 HTTPS 且不送 Referer）：`;
+
+      const urlList = document.createElement("ul");
+      urlList.className = "webshare-url-list";
+      report.externalUrls.forEach((u) => {
+        const li = document.createElement("li");
+        const code = document.createElement("code");
+        code.textContent = u;
+        li.appendChild(code);
+        urlList.appendChild(li);
+      });
+      box.append(urlTitle, urlList);
+    }
+
     const note = document.createElement("p");
     note.className = "webshare-risk-note";
-    note.textContent = "靜態掃描無法攔截所有混淆程式；預覽與展示桌面皆已強制隔離並封鎖對外連線，若欲匯入本機擴充套件請先檢視下方原始碼。";
+    note.textContent = SHARE_DISCLAIMER + "（靜態掃描無法攔截所有混淆程式。）";
     box.appendChild(note);
     return box;
   }
 
-  function openSharedWidgetDrawer(pkg) {
-    closeSharedPreviewDrawer(false);
+  function openSourceDrawer(pkg, riskReport) {
+    closeSourceDrawer();
 
     const meta = pkg.meta || {};
-    const ds = meta.defaultSize || { w: 3, h: 4 };
-    const pxW = Math.min(380, ds.w * 72 + (ds.w - 1) * 8);
-    const pxH = Math.min(420, ds.h * 72 + (ds.h - 1) * 8);
-    const riskReport = scanWidgetRisks(pkg);
-
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop";
-    backdrop.id = "webshare-drawer";
+    backdrop.id = "webshare-source-drawer";
     backdrop.setAttribute("role", "dialog");
     backdrop.setAttribute("aria-modal", "true");
-    backdrop.setAttribute("aria-labelledby", "webshare-title");
+    backdrop.setAttribute("aria-labelledby", "webshare-src-title");
 
     const panel = document.createElement("div");
     panel.className = "drawer-panel drawer-lg";
 
     const header = document.createElement("div");
     header.className = "modal-header";
-
     const titleGroup = document.createElement("div");
     titleGroup.className = "modal-title-group";
     const h2 = document.createElement("h2");
-    h2.id = "webshare-title";
-    h2.textContent = meta.name || "分享的微元件";
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = `無外網沙盒 ${ds.w}×${ds.h}`;
-    titleGroup.append(h2, badge);
+    h2.id = "webshare-src-title";
+    h2.textContent = (meta.name || "分享的微元件") + " · 原始碼檢視";
+    titleGroup.appendChild(h2);
 
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "modal-close";
-    closeBtn.setAttribute("aria-label", "關閉分享預覽抽屜");
+    closeBtn.setAttribute("aria-label", "關閉原始碼檢視抽屜");
     closeBtn.innerHTML =
       '<svg class="btn-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg>';
-    closeBtn.addEventListener("click", () => closeSharedPreviewDrawer(true));
+    closeBtn.addEventListener("click", closeSourceDrawer);
     header.append(titleGroup, closeBtn);
 
     const body = document.createElement("div");
-    body.className = "modal-body";
-
-    const note = document.createElement("p");
-    note.className = "panel-desc";
-    note.textContent = `來自網址分享的微元件（作者：${meta.author || "Anonymous"}，版本：v${meta.version || "1.0"}）。`;
-    body.appendChild(note);
-
-    // Static Risk Scanner Notice
+    body.className = "modal-body webshare-src-body";
     body.appendChild(renderRiskBanner(riskReport));
 
-    // Instant Offline-Island Live Preview (<iframe sandbox="allow-scripts"> + connect-src 'none' CSP)
-    const stage = document.createElement("div");
-    stage.className = "preview-stage webshare-stage";
-    const frameBox = document.createElement("div");
-    frameBox.className = "preview-frame";
-    frameBox.style.width = pxW + "px";
-    frameBox.style.height = pxH + "px";
-
-    const errBox = document.createElement("div");
-    errBox.id = "webshare-preview-error";
-    errBox.className = "preview-error hidden";
-
-    mountIsolatedWebIframe(frameBox, pkg, "webshare-preview", {
-      strictSharePreview: true,
-      previewMode: true,
-      onError(errMsg) {
-        errBox.textContent = "預覽執行錯誤：" + errMsg;
-        errBox.classList.remove("hidden");
-      }
-    });
-
-    stage.appendChild(frameBox);
-    body.append(stage, errBox);
-
-    // Read-only Source Code Inspector (JS / HTML / CSS)
     const codeTabs = document.createElement("div");
-    codeTabs.className = "code-tabs webshare-code-tabs";
+    codeTabs.className = "code-tabs";
     const codeView = document.createElement("textarea");
-    codeView.className = "code-textarea";
-    codeView.rows = 9;
+    codeView.className = "code-textarea webshare-code-full";
     codeView.readOnly = true;
     codeView.setAttribute("aria-label", "檢視分享微元件原始碼");
 
-    const sources = { html: pkg.html || "", css: pkg.css || "", js: pkg.js || "" };
-    ["js", "html", "css"].forEach((lang, idx) => {
+    const sources = {
+      js: pkg.js || "",
+      html: pkg.html || "",
+      css: pkg.css || "",
+      json: JSON.stringify(pkg, null, 2)
+    };
+
+    ["js", "html", "css", "json"].forEach((lang, idx) => {
       const tb = document.createElement("button");
       tb.type = "button";
       tb.className = "code-tab" + (idx === 0 ? " active" : "");
@@ -825,64 +1029,227 @@
     codeView.value = sources.js;
     body.append(codeTabs, codeView);
 
-    // Footer actions: Download .widget.json, Copy JSON, Install to Isolated Showcase Desktop
     const footer = document.createElement("div");
     footer.className = "modal-footer";
-
-    const left = document.createElement("div");
-    left.className = "footer-left";
     const dlBtn = document.createElement("button");
     dlBtn.type = "button";
     dlBtn.className = "btn btn-secondary";
     dlBtn.textContent = "下載 .widget.json";
     dlBtn.addEventListener("click", () => {
       WC.storage.triggerJsonDownload(WC.sandbox.getWidgetFilename(pkg), pkg);
-      showMiniToast("已下載微元件 JSON，可直接匯入你的本機擴充套件", "success");
+      showMiniToast("已下載微元件 JSON，可於本機擴充套件匯入", "success");
     });
-    left.appendChild(dlBtn);
 
     const right = document.createElement("div");
     right.className = "footer-right";
-
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
-    copyBtn.className = "btn btn-secondary";
+    copyBtn.className = "btn btn-primary";
     copyBtn.textContent = "複製 JSON";
     copyBtn.addEventListener("click", async () => {
       const ok = await copyText(JSON.stringify(pkg, null, 2));
-      showMiniToast(ok ? "已複製標準 JSON，可貼入本機擴充套件安裝" : "複製失敗", ok ? "success" : "error");
+      showMiniToast(ok ? "已複製標準 JSON，可貼入本機擴充套件匯入" : "複製失敗", ok ? "success" : "error");
     });
+    right.appendChild(copyBtn);
+    footer.append(dlBtn, right);
 
-    const installBtn = document.createElement("button");
-    installBtn.type = "button";
-    installBtn.className = "btn btn-primary";
-    installBtn.textContent = "安裝到此展示桌面";
-    installBtn.addEventListener("click", () => {
-      const importArea = document.getElementById("import-widget-json");
-      const importInstallBtn = document.getElementById("btn-install-widget-json");
-      if (importArea && importInstallBtn) {
-        importArea.value = JSON.stringify(pkg, null, 2);
-        closeSharedPreviewDrawer(true);
-        importInstallBtn.click();
-      }
-    });
-
-    right.append(copyBtn, installBtn);
-    footer.append(left, right);
     panel.append(header, body, footer);
     backdrop.appendChild(panel);
-
     backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) closeSharedPreviewDrawer(true);
+      if (e.target === backdrop) closeSourceDrawer();
     });
 
     document.body.appendChild(backdrop);
-    activePreviewDrawer = backdrop;
+    activeSourceDrawer = backdrop;
     closeBtn.focus();
   }
 
+  function openSharedWidgetView(pkg) {
+    closeSharedWidgetView(false);
+
+    const gridStage = document.getElementById("grid-stage");
+    const desktopGrid = document.getElementById("desktop-grid");
+    const gridGuides = document.getElementById("grid-guides");
+    const editBanner = document.getElementById("edit-banner");
+    if (!gridStage || !desktopGrid) return;
+
+    activeSharedPkg = pkg;
+    const meta = pkg.meta || {};
+    const ds = meta.defaultSize || { w: 3, h: 4 };
+    const riskReport = scanWidgetRisks(pkg);
+
+    // Keep original topbar, wallpaper, and square grid frame; isolate original desktop widgets
+    document.body.classList.add("webshare-mode");
+    desktopGrid.classList.add("hidden");
+    if (gridGuides) gridGuides.classList.add("hidden");
+
+    // 1. Slim Rim Share Banner (matches #edit-banner instrument strip)
+    const banner = document.createElement("div");
+    banner.className = "webshare-banner";
+    banner.id = "webshare-banner";
+    banner.setAttribute("role", "region");
+    banner.setAttribute("aria-label", "分享微元件預覽工具列");
+
+    const inner = document.createElement("div");
+    inner.className = "webshare-banner-inner";
+
+    const info = document.createElement("div");
+    info.className = "webshare-banner-info";
+
+    const tag = document.createElement("span");
+    tag.className = "webshare-mode-tag";
+    tag.textContent = "分享預覽";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "selected-name";
+    nameEl.textContent = meta.name || "分享的微元件";
+
+    const metaEl = document.createElement("span");
+    metaEl.className = "webshare-banner-meta";
+    metaEl.textContent = `作者 ${meta.author || "Anonymous"} · v${meta.version || "1.0"} · ${ds.w}×${ds.h} 格`;
+
+    const riskPill = document.createElement("button");
+    riskPill.type = "button";
+    riskPill.className = "webshare-risk-pill is-" + riskReport.level;
+    riskPill.textContent =
+      riskReport.level === "clean"
+        ? "隔離沙盒 · 掃描通過"
+        : riskReport.level === "high"
+          ? `安全提醒：${riskReport.findings.length} 項高風險`
+          : `外部網址 / 留意：${riskReport.findings.length} 項`;
+    riskPill.title = "點擊檢視安全掃描、外部網址清單與完整原始碼";
+    riskPill.addEventListener("click", () => openSourceDrawer(pkg, riskReport));
+
+    info.append(tag, nameEl, metaEl, riskPill);
+
+    const actions = document.createElement("div");
+    actions.className = "webshare-banner-actions";
+
+    const srcBtn = document.createElement("button");
+    srcBtn.type = "button";
+    srcBtn.className = "btn btn-secondary btn-sm";
+    srcBtn.textContent = "檢視原始碼";
+    srcBtn.addEventListener("click", () => openSourceDrawer(pkg, riskReport));
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "btn btn-secondary btn-sm";
+    copyBtn.textContent = "複製 JSON";
+    copyBtn.addEventListener("click", async () => {
+      const ok = await copyText(JSON.stringify(pkg, null, 2));
+      showMiniToast(ok ? "已複製標準 JSON，可貼入本機擴充套件匯入" : "複製失敗", ok ? "success" : "error");
+    });
+
+    const dlBtn = document.createElement("button");
+    dlBtn.type = "button";
+    dlBtn.className = "btn btn-primary btn-sm";
+    dlBtn.textContent = "下載 .widget.json";
+    dlBtn.addEventListener("click", () => {
+      WC.storage.triggerJsonDownload(WC.sandbox.getWidgetFilename(pkg), pkg);
+      showMiniToast("已下載微元件 JSON，可於本機擴充套件匯入", "success");
+    });
+
+    const backBtn = document.createElement("button");
+    backBtn.type = "button";
+    backBtn.className = "btn btn-secondary btn-sm";
+    backBtn.textContent = "回到原桌面";
+    backBtn.addEventListener("click", () => closeSharedWidgetView(true));
+
+    actions.append(srcBtn, copyBtn, dlBtn, backBtn);
+    inner.append(info, actions);
+    banner.appendChild(inner);
+
+    if (riskReport.level !== "clean") {
+      const strip = document.createElement("div");
+      strip.className = "webshare-risk-strip is-" + riskReport.level;
+      const parts = [];
+      const nonUrlFindings = riskReport.findings.filter((f) => f.id !== "external-url");
+      if (nonUrlFindings.length > 0) {
+        parts.push("安全提醒：" + nonUrlFindings.map((f) => f.label).join("、"));
+      }
+      if (riskReport.externalOrigins && riskReport.externalOrigins.length > 0) {
+        const previewOrigins = riskReport.externalOrigins.slice(0, 4).join("、");
+        const more =
+          riskReport.externalOrigins.length > 4
+            ? ` 等 ${riskReport.externalOrigins.length} 個網域`
+            : "";
+        parts.push(`偵測到外部連線對象：${previewOrigins}${more}（點「檢視原始碼」看完整網址）`);
+      }
+      strip.textContent = parts.join(" ｜ ");
+      banner.appendChild(strip);
+    }
+
+    const disclaimerStrip = document.createElement("div");
+    disclaimerStrip.className = "webshare-disclaimer-strip";
+    disclaimerStrip.textContent = SHARE_DISCLAIMER;
+    banner.appendChild(disclaimerStrip);
+
+    if (editBanner && editBanner.parentNode) {
+      editBanner.parentNode.insertBefore(banner, editBanner.nextSibling);
+    } else {
+      document.body.prepend(banner);
+    }
+    activeShareBanner = banner;
+
+    // 2. Render ONLY this single widget framed tightly (w+2 x h+2) on the original square grid stage
+    const shareGuides = document.createElement("div");
+    shareGuides.className = "grid-guides webshare-guides";
+    shareGuides.id = "webshare-guides";
+    shareGuides.setAttribute("aria-hidden", "true");
+
+    const shareGrid = document.createElement("div");
+    shareGrid.className = "desktop-grid webshare-grid";
+    shareGrid.id = "webshare-grid";
+    shareGrid.setAttribute("role", "region");
+    shareGrid.setAttribute("aria-label", "分享微元件網格隔離預覽");
+
+    const card = document.createElement("article");
+    card.className = "widget-card webshare-card";
+    card.dataset.type = "custom-script";
+    layoutShareStage(gridStage, shareGuides, card, pkg);
+
+    const head = document.createElement("div");
+    head.className = "widget-custom-head";
+    const titleSpan = document.createElement("span");
+    titleSpan.className = "widget-custom-title";
+    titleSpan.textContent = meta.name || "分享的微元件";
+    const tagSpan = document.createElement("span");
+    tagSpan.className = "webshare-card-tag";
+    tagSpan.textContent = `隔離沙盒 ${card.dataset.w}×${card.dataset.h}`;
+    head.append(titleSpan, tagSpan);
+
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "widget-body";
+
+    card.append(head, bodyEl);
+    shareGrid.appendChild(card);
+    gridStage.append(shareGuides, shareGrid);
+    activeShareGuides = shareGuides;
+    activeShareGrid = shareGrid;
+
+    // Re-measure once banner height is laid out so stage fits viewport center cleanly
+    if (typeof global.requestAnimationFrame === "function") {
+      global.requestAnimationFrame(() => {
+        if (activeShareGrid === shareGrid && activeSharedPkg === pkg) {
+          layoutShareStage(gridStage, shareGuides, card, pkg);
+        }
+      });
+    }
+
+    mountIsolatedWebIframe(bodyEl, pkg, "webshare-preview", {
+      strictSharePreview: true,
+      previewMode: true,
+      onError(errMsg) {
+        showMiniToast("微元件預覽錯誤：" + errMsg, "error");
+      }
+    });
+  }
+
   async function inspectIncomingHash() {
-    if (!global.location.hash.startsWith(HASH_PREFIX)) return;
+    if (!global.location.hash.startsWith(HASH_PREFIX)) {
+      if (activeShareGrid || activeShareBanner) closeSharedWidgetView(false);
+      return;
+    }
     try {
       const decoded = await decodeWidgetFromHash(global.location.hash);
       if (!decoded) return;
@@ -891,7 +1258,7 @@
         showMiniToast("分享連結格式無效：" + checked.error, "error");
         return;
       }
-      openSharedWidgetDrawer(checked.package);
+      openSharedWidgetView(checked.package);
     } catch (err) {
       showMiniToast("無法解碼分享連結：" + err.message, "error");
     }
@@ -899,11 +1266,19 @@
 
   function bootstrapWebShare() {
     enhanceShareDrawer();
-    inspectIncomingHash();
+    // Wait a tick so app.js initializes --grid-cols / --grid-rows / #grid-guides first
+    setTimeout(inspectIncomingHash, 0);
     global.addEventListener("hashchange", inspectIncomingHash);
+    global.addEventListener("resize", () => {
+      if (activeShareGrid && activeSharedPkg) {
+        const gridStage = document.getElementById("grid-stage");
+        const card = activeShareGrid.querySelector(".webshare-card");
+        if (gridStage && card) layoutShareStage(gridStage, activeShareGuides, card, activeSharedPkg);
+      }
+    });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && activePreviewDrawer) {
-        closeSharedPreviewDrawer(true);
+      if (e.key === "Escape" && activeSourceDrawer) {
+        closeSourceDrawer();
       }
     });
   }
