@@ -15,6 +15,168 @@
   const SVG_RESIZE =
     '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 6v7H6M13 10v3h-3"/></svg>';
 
+  const CUSTOM_PALETTE_PROPS = [
+    "--color-paper",
+    "--color-paper-2",
+    "--color-paper-3",
+    "--color-paper-hover",
+    "--color-ink",
+    "--color-ink-2",
+    "--color-muted",
+    "--color-muted-2",
+    "--color-rule",
+    "--color-rule-2",
+    "--color-accent",
+    "--color-accent-hover",
+    "--color-accent-ink",
+    "--color-accent-2",
+    "--color-accent-2-ink",
+    "--color-focus",
+    "--color-error",
+    "--color-error-ink",
+    "--color-success",
+    "--color-scrim",
+    "--color-media-bg"
+  ];
+
+  function hexToRgb(hex) {
+    const clean = String(hex || "").replace(/^#/, "");
+    const full =
+      clean.length === 3
+        ? clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2]
+        : clean.padEnd(6, "0").slice(0, 6);
+    const num = parseInt(full, 16);
+    if (!Number.isFinite(num)) return { r: 20, g: 19, b: 18 };
+    return {
+      r: (num >> 16) & 255,
+      g: (num >> 8) & 255,
+      b: num & 255
+    };
+  }
+
+  function rgbToHex(r, g, b) {
+    const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+    return (
+      "#" +
+      [clamp(r), clamp(g), clamp(b)]
+        .map((c) => c.toString(16).padStart(2, "0"))
+        .join("")
+    );
+  }
+
+  function mixHex(hexA, hexB, weightB) {
+    const w = Math.max(0, Math.min(1, Number(weightB) || 0));
+    const a = hexToRgb(hexA);
+    const b = hexToRgb(hexB);
+    return rgbToHex(
+      a.r + (b.r - a.r) * w,
+      a.g + (b.g - a.g) * w,
+      a.b + (b.b - a.b) * w
+    );
+  }
+
+  function relativeLuminance(hex) {
+    const { r, g, b } = hexToRgb(hex);
+    const toLin = (c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+  }
+
+  function getContrastRatio(hexA, hexB) {
+    const la = relativeLuminance(hexA);
+    const lb = relativeLuminance(hexB);
+    const lighter = Math.max(la, lb);
+    const darker = Math.min(la, lb);
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  function pickBestInk(bgHex) {
+    const darkInk = "#121110";
+    const lightInk = "#f7f6f2";
+    return getContrastRatio(bgHex, darkInk) >= getContrastRatio(bgHex, lightInk)
+      ? darkInk
+      : lightInk;
+  }
+
+  function suggestSurfaceAndInk(paperHex) {
+    const isLight = relativeLuminance(paperHex) > 0.36;
+    const surface = isLight ? mixHex(paperHex, "#ffffff", 0.58) : mixHex(paperHex, "#ffffff", 0.07);
+    const ink = isLight ? mixHex(paperHex, "#111110", 0.88) : mixHex(paperHex, "#f5f4f0", 0.92);
+    return { surface, ink, isLight };
+  }
+
+  function buildCustomPaletteTokens(rawCustom) {
+    const cp =
+      WC.storage && typeof WC.storage.normalizeCustomPalette === "function"
+        ? WC.storage.normalizeCustomPalette(rawCustom)
+        : {
+            paper: "#141312",
+            surface: "#1d1b19",
+            ink: "#ecebe8",
+            accent: "#eb8a44",
+            accent2: "#74aef0"
+          };
+
+    const isLight = relativeLuminance(cp.paper) > 0.36;
+    const paper3 = isLight ? mixHex(cp.paper, "#000000", 0.06) : mixHex(cp.paper, "#000000", 0.24);
+    const paperHover = isLight ? mixHex(cp.surface, cp.ink, 0.07) : mixHex(cp.surface, "#ffffff", 0.09);
+
+    return {
+      colorScheme: isLight ? "light" : "dark",
+      palette: cp,
+      tokens: {
+        "--color-paper": cp.paper,
+        "--color-paper-2": cp.surface,
+        "--color-paper-3": paper3,
+        "--color-paper-hover": paperHover,
+        "--color-ink": cp.ink,
+        "--color-ink-2": mixHex(cp.ink, cp.surface, 0.18),
+        "--color-muted": mixHex(cp.ink, cp.surface, 0.42),
+        "--color-muted-2": mixHex(cp.ink, cp.surface, 0.58),
+        "--color-rule": mixHex(cp.surface, cp.ink, isLight ? 0.22 : 0.24),
+        "--color-rule-2": mixHex(cp.surface, cp.ink, isLight ? 0.12 : 0.14),
+        "--color-accent": cp.accent,
+        "--color-accent-hover": isLight ? mixHex(cp.accent, "#000000", 0.12) : mixHex(cp.accent, "#ffffff", 0.12),
+        "--color-accent-ink": pickBestInk(cp.accent),
+        "--color-accent-2": cp.accent2,
+        "--color-accent-2-ink": pickBestInk(cp.accent2),
+        "--color-focus": cp.accent,
+        "--color-error": isLight ? "#b83a32" : "#e06c64",
+        "--color-error-ink": isLight ? "#faf8f7" : "#1a1110",
+        "--color-success": isLight ? "#2e7d54" : "#67c493",
+        "--color-scrim": isLight ? mixHex(cp.paper, "#ffffff", 0.08) : mixHex(cp.paper, "#000000", 0.35),
+        "--color-media-bg": isLight ? mixHex(cp.paper, "#000000", 0.08) : mixHex(cp.paper, "#000000", 0.24)
+      }
+    };
+  }
+
+  function applyPaletteToRoot(root, settings) {
+    const paletteId = settings.palette || "rim-night";
+    const derived = buildCustomPaletteTokens(settings.customPalette);
+
+    // Always keep custom palette swatch card preview updated
+    root.style.setProperty("--swatch-custom-bg", derived.palette.paper);
+    root.style.setProperty("--swatch-custom-ac", derived.palette.accent);
+
+    root.setAttribute("data-palette", paletteId);
+
+    if (paletteId === "custom") {
+      root.style.colorScheme = derived.colorScheme;
+      CUSTOM_PALETTE_PROPS.forEach((prop) => {
+        if (derived.tokens[prop]) {
+          root.style.setProperty(prop, derived.tokens[prop]);
+        }
+      });
+    } else {
+      root.style.colorScheme = "";
+      CUSTOM_PALETTE_PROPS.forEach((prop) => {
+        root.style.removeProperty(prop);
+      });
+    }
+  }
+
   function createGridEngine(options) {
     const gridEl = options.gridEl;
     const guidesEl = options.guidesEl;
@@ -111,7 +273,7 @@
       currentCanvasW = currentCols * currentCellSize + Math.max(0, currentCols - 1) * currentGap;
       currentCanvasH = currentRows * currentCellSize + Math.max(0, currentRows - 1) * currentGap;
 
-      root.setAttribute("data-palette", settings.palette || "rim-night");
+      applyPaletteToRoot(root, settings);
       root.style.setProperty("--grid-cols", String(currentCols));
       root.style.setProperty("--grid-rows", String(currentRows));
       root.style.setProperty("--cell-size", currentCellSize + "px");
@@ -192,7 +354,7 @@
       });
     }
 
-    function showGhost(x, y, w, h, valid) {
+    function showGhost(x, y, w, h, valid, customLabel, isDropPreview) {
       if (!activeGhost) {
         activeGhost = document.createElement("div");
         activeGhost.className = "grid-ghost";
@@ -206,7 +368,9 @@
       activeGhost.style.setProperty("--gw", String(w));
       activeGhost.style.setProperty("--gh", String(h));
       activeGhost.classList.toggle("is-invalid", !valid);
-      activeGhost.firstChild.textContent = `X${x} Y${y} (${w}×${h})${valid ? "" : " 重疊"}`;
+      activeGhost.classList.toggle("is-drop-preview", Boolean(isDropPreview));
+      activeGhost.firstChild.textContent =
+        typeof customLabel === "string" ? customLabel : `X${x} Y${y} (${w}×${h})${valid ? "" : " 重疊"}`;
     }
 
     function hideGhost() {
@@ -214,6 +378,41 @@
         activeGhost.remove();
         activeGhost = null;
       }
+    }
+
+    function getCellFromClientPoint(clientX, clientY) {
+      if (!gridEl) return { col: 1, row: 1, inside: false };
+      const rect = gridEl.getBoundingClientRect();
+      const inside =
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom;
+
+      const scale = Math.max(0.1, currentScale || 1);
+      const step = Math.max(1, currentCellSize + currentGap);
+      const relX = (clientX - rect.left) / scale;
+      const relY = (clientY - rect.top) / scale;
+      const col = Math.max(1, Math.min(currentCols, Math.floor(relX / step) + 1));
+      const row = Math.max(1, Math.min(currentRows, Math.floor(relY / step) + 1));
+      return { col, row, inside };
+    }
+
+    function setUrlDragActive(flag) {
+      document.body.classList.toggle("url-drag-active", Boolean(flag));
+    }
+
+    function flashWidget(widgetId) {
+      if (!gridEl || !widgetId) return;
+      const card = gridEl.querySelector(`.widget-card[data-id="${CSS.escape(widgetId)}"]`);
+      if (!card) return;
+      card.classList.remove("is-just-added");
+      // Force reflow so rapid consecutive additions re-trigger the animation
+      void card.offsetWidth;
+      card.classList.add("is-just-added");
+      setTimeout(() => {
+        if (card.isConnected) card.classList.remove("is-just-added");
+      }, 1500);
     }
 
     function beginPointerMove(e, card, widget) {
@@ -554,7 +753,9 @@
         WC.widgets.renderWidgetContent(body, widget, {
           onMutate: () => {
             if (callbacks.onSilentSave) callbacks.onSilentSave();
-          }
+          },
+          getOpenInNewTab: () =>
+            Boolean(latestProfile && latestProfile.settings && latestProfile.settings.openLinksInNewTab)
         });
       });
     }
@@ -580,6 +781,28 @@
       });
     }
 
+    function syncLinkTargets(profileArg) {
+      const prof = profileArg || latestProfile;
+      if (prof) latestProfile = prof;
+      const globalNewTab = Boolean(prof && prof.settings && prof.settings.openLinksInNewTab);
+      if (gridEl) {
+        gridEl.querySelectorAll(".widget-card[data-type='shortcut'] a.w-shortcut").forEach((a) => {
+          const mode = a.dataset.openMode || "inherit";
+          const shouldNewTab = mode === "new" ? true : mode === "same" ? false : globalNewTab;
+          if (shouldNewTab) {
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+          } else {
+            a.removeAttribute("target");
+            a.removeAttribute("rel");
+          }
+        });
+      }
+      if (WC.sandbox && typeof WC.sandbox.syncThemeTokens === "function") {
+        WC.sandbox.syncThemeTokens();
+      }
+    }
+
     return {
       render,
       setEditMode,
@@ -587,11 +810,20 @@
       setSelectedId,
       getDimensions,
       applyAppearanceAndGrid,
-      updateStageScale
+      updateStageScale,
+      syncLinkTargets,
+      getCellFromClientPoint,
+      showDropGhost: (x, y, w, h, valid, label) => showGhost(x, y, w, h, valid, label, true),
+      hideDropGhost: hideGhost,
+      setUrlDragActive,
+      flashWidget
     };
   }
 
   WC.grid = {
-    createGridEngine
+    createGridEngine,
+    getContrastRatio,
+    suggestSurfaceAndInk,
+    buildCustomPaletteTokens
   };
 })(window);

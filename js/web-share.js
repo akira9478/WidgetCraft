@@ -405,7 +405,7 @@
       "<script>",
       "(function(){",
       "var mountEl=document.getElementById('mount');",
-      "var activeToken=null,reqSeq=0,pending=new Map(),historyListeners=new Set();",
+      "var activeToken=null,reqSeq=0,pending=new Map(),historyListeners=new Set(),hostOpenLinksInNewTab=true;",
       "var ALLOW_HOST=" + hostMode + ";",
       "function applyTokens(tokens,colorScheme){",
       "  var s=document.documentElement.style;",
@@ -434,6 +434,8 @@
       "    });",
       "  }",
       "  return {",
+      "    prefersNewTab:function(){return Boolean(hostOpenLinksInNewTab);},",
+      "    openUrl:function(u,o){return call('openUrl',[u,o||{}]);},",
       "    getHistory:function(q,m){return call('getHistory',[q||'',m||25]);},",
       "    clearLocalHistory:function(){return call('clearLocalHistory',[]);},",
       "    readClipboard:function(){return call('readClipboard',[]);},",
@@ -452,7 +454,7 @@
       "  };",
       "}",
       "function mount(msg){",
-      "  activeToken=msg.token;historyListeners.clear();applyTokens(msg.tokens,msg.colorScheme);",
+      "  activeToken=msg.token;historyListeners.clear();if(typeof msg.openLinksInNewTab==='boolean')hostOpenLinksInNewTab=msg.openLinksInNewTab;applyTokens(msg.tokens,msg.colorScheme);",
       "  var pkg=msg.pkg||{};mountEl.innerHTML='';",
       "  var hostEl=document.createElement('div');hostEl.className='sandbox-host';mountEl.appendChild(hostEl);",
       "  var shadow=hostEl.attachShadow({mode:'open'});",
@@ -471,7 +473,7 @@
       "window.addEventListener('message',function(ev){",
       "  var m=ev.data;if(!m||typeof m!=='object')return;",
       "  if(m.type==='wc-mount')mount(m);",
-      "  else if(m.type==='wc-tokens')applyTokens(m.tokens,m.colorScheme);",
+      "  else if(m.type==='wc-tokens'){if(typeof m.openLinksInNewTab==='boolean')hostOpenLinksInNewTab=m.openLinksInNewTab;applyTokens(m.tokens,m.colorScheme);}",
       "  else if(m.type==='wc-history-updated')historyListeners.forEach(function(cb){try{cb();}catch(e){}});",
       "  else if(m.type==='wc-host-reply'&&m.reqId){var p=pending.get(m.reqId);if(!p)return;pending.delete(m.reqId);if(m.error)p.rej(new Error(m.error));else p.res(m.result);}",
       "});",
@@ -496,16 +498,25 @@
     });
   }
 
+  function getWebOpenLinksInNewTab() {
+    const WC = global.WidgetCraft || {};
+    if (WC.sandbox && typeof WC.sandbox.getOpenLinksInNewTab === "function") {
+      return Boolean(WC.sandbox.getOpenLinksInNewTab());
+    }
+    return true;
+  }
+
   function broadcastTokensToIsolatedFrames() {
     pruneDisconnectedFrames();
     const tokens = collectThemeTokens();
     const colorScheme = getActiveColorScheme();
+    const openLinksInNewTab = getWebOpenLinksInNewTab();
     isolatedFrames.forEach((entry) => {
       if (!entry.iframe || !entry.iframe.contentWindow) return;
       entry.iframe.style.colorScheme = colorScheme;
       try {
         entry.iframe.contentWindow.postMessage(
-          { type: "wc-tokens", tokens, colorScheme },
+          { type: "wc-tokens", tokens, colorScheme, openLinksInNewTab },
           "*"
         );
       } catch {}
@@ -551,6 +562,24 @@
       if (WC.storage && WC.storage.clearLocalHistory) {
         WC.storage.clearLocalHistory();
         broadcastHistoryToIsolatedFrames();
+      }
+      return true;
+    }
+
+    if (method === "openUrl") {
+      const rawUrl = String(a[0] || "").trim();
+      if (!/^https?:\/\//i.test(rawUrl)) {
+        throw new Error("線上展示模式僅允許開啟 http:// 或 https:// 網址。");
+      }
+      const opts = a[1] && typeof a[1] === "object" ? a[1] : {};
+      const newTab = typeof opts.newTab === "boolean" ? opts.newTab : getWebOpenLinksInNewTab();
+      if (opts.recordHistory !== false && opts.title && WC.storage && WC.storage.recordLocalHistory) {
+        WC.storage.recordLocalHistory(String(opts.title), rawUrl);
+      }
+      if (newTab) {
+        global.open(rawUrl, "_blank", "noopener,noreferrer");
+      } else {
+        global.location.href = rawUrl;
       }
       return true;
     }
@@ -682,6 +711,7 @@
               initialStorage,
               tokens: collectThemeTokens(),
               colorScheme: liveScheme,
+              openLinksInNewTab: isSharePreview ? true : getWebOpenLinksInNewTab(),
               suppressInlineError: typeof opts.onError === "function"
             },
             "*"

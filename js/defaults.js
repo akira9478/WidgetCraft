@@ -143,7 +143,7 @@ btn.addEventListener('click', () => {
         meta: {
           name: "書籤查詢列表",
           author: "WidgetCraft",
-          version: "1.0",
+          version: "1.1",
           defaultSize: { w: 4, h: 4 }
         },
         html: `<div class="bm">
@@ -246,6 +246,15 @@ function render(items) {
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.title = title + '\\n' + url;
+    a.addEventListener('click', (e) => {
+      const isInternal = /^(chrome|edge):\\/\\//i.test(url);
+      const modifierNewTab = e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0;
+      const prefersNewTab = host && typeof host.prefersNewTab === 'function' ? host.prefersNewTab() : true;
+      if (host && typeof host.openUrl === 'function' && (isInternal || (!modifierNewTab && !prefersNewTab))) {
+        e.preventDefault();
+        host.openUrl(url, { newTab: modifierNewTab ? true : prefersNewTab, title });
+      }
+    });
 
     const ico = document.createElement('span');
     ico.className = 'ico';
@@ -303,7 +312,7 @@ refresh();`
         meta: {
           name: "歷史紀錄列表",
           author: "WidgetCraft",
-          version: "2.1",
+          version: "2.2",
           defaultSize: { w: 6, h: 3 }
         },
         html: `<div class="hist">
@@ -396,6 +405,16 @@ function render(data) {
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
     a.title = (it.title || it.url) + '\\n' + it.url;
+    a.addEventListener('click', (e) => {
+      const targetUrl = it.url || '';
+      const isInternal = /^(chrome|edge):\\/\\//i.test(targetUrl);
+      const modifierNewTab = e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0;
+      const prefersNewTab = host && typeof host.prefersNewTab === 'function' ? host.prefersNewTab() : true;
+      if (host && typeof host.openUrl === 'function' && (isInternal || (!modifierNewTab && !prefersNewTab))) {
+        e.preventDefault();
+        host.openUrl(targetUrl, { newTab: modifierNewTab ? true : prefersNewTab, recordHistory: false });
+      }
+    });
 
     const t = document.createElement('span');
     t.className = 't';
@@ -1225,6 +1244,7 @@ ${fence}
      · 剪貼簿：host.readClipboard() → Promise<string>、host.writeClipboard(text) → Promise<boolean>（請勿直接呼叫 navigator.clipboard，會被 MV3 沙盒擋下）
      · 系統通知：host.notify(title, message) → Promise<boolean>
      · 歷史紀錄：host.getHistory(query, max) → Promise<{ source, items }>、host.onHistoryChange(cb)
+     · 連結開啟：host.prefersNewTab() → boolean、host.openUrl(url, { newTab }) → Promise<boolean>（遵循使用者「目前分頁／另開新分頁」全域偏好）
      · 書籤／常用：host.getBookmarks(query, max) → Promise<Array<{id,title,url}>>、host.getTopSites() → Promise<Array<{title,url}>>
      · 分頁管理：host.getTabs()、host.activateTab(tabId)、host.getRecentlyClosed(max)、host.restoreSession(sessionId)
      · 選用權限 API（需使用者點擊確認授權，若回傳錯誤含 "PERMISSION_REQUIRED"，請於元件內顯示提示請使用者點右下角「確認授權」後重試）：
@@ -1296,15 +1316,32 @@ ${fence}`;
     const notePkg = getDefaultPackageById("lib-notes");
     const pomoPkg = getDefaultPackageById("lib-pomodoro");
 
+    const defaultOpenInNewTab =
+      WC.storage && typeof WC.storage.getDefaultOpenLinksInNewTab === "function"
+        ? WC.storage.getDefaultOpenLinksInNewTab()
+        : Boolean(
+            global.location &&
+              (global.location.protocol === "https:" || global.location.protocol === "http:") &&
+              (global.location.hostname === "github.io" || String(global.location.hostname || "").endsWith(".github.io"))
+          );
+
     // Built-in: ONLY search & shortcut
     // Open-source custom-script: bookmarks, history, clock, album, calc, note, pomodoro
     return {
-      schemaVersion: 4,
+      schemaVersion: 5,
       settings: {
         gap: 8,
         scaleMode: "shrink",
+        openLinksInNewTab: defaultOpenInNewTab,
         baseScreenKey: "",
         palette: "rim-night",
+        customPalette: {
+          paper: "#141312",
+          surface: "#1d1b19",
+          ink: "#ecebe8",
+          accent: "#eb8a44",
+          accent2: "#74aef0"
+        },
         bgImage: "",
         bgScrim: 45,
         surfaceAlpha: 100
@@ -1323,7 +1360,7 @@ ${fence}`;
             mode: "google",
             aiProvider: "chatgpt",
             placeholder: "輸入關鍵字搜尋，或切換 AI 引擎提問",
-            newTab: true
+            openMode: "inherit"
           }
         },
         {

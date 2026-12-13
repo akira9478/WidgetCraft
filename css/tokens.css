@@ -204,4 +204,6 @@ html[data-palette="stone-draft"] {
   --swatch-furrow-paper-ac: oklch(55% 0.17 42);
   --swatch-stone-draft-bg: oklch(94% 0.008 245);
   --swatch-stone-draft-ac: oklch(47% 0.16 258);
+  --swatch-custom-bg: #141312;
+  --swatch-custom-ac: #eb8a44;
 }

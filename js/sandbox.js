@@ -12,6 +12,19 @@
   let bridgeListenerBound = false;
   let permissionRequestHandler = null;
   let toastNotifier = null;
+  let linkTargetGetter = null;
+
+  function getOpenLinksInNewTab() {
+    if (typeof linkTargetGetter === "function") {
+      try {
+        return Boolean(linkTargetGetter());
+      } catch {}
+    }
+    if (WC.storage && typeof WC.storage.getDefaultOpenLinksInNewTab === "function") {
+      return Boolean(WC.storage.getDefaultOpenLinksInNewTab());
+    }
+    return false;
+  }
 
   const FORWARDED_TOKENS = [
     "--color-paper",
@@ -434,9 +447,36 @@
     return mode === "json" ? res.json() : res.text();
   }
 
+  function hostOpenUrl(rawUrl, options) {
+    const trimmed = String(rawUrl || "").trim();
+    if (!/^(https?|chrome|edge):\/\//i.test(trimmed)) {
+      return Promise.reject(new Error("僅允許開啟 http(s)://、chrome:// 或 edge:// 網址。"));
+    }
+    const opts = options && typeof options === "object" ? options : {};
+    const newTab = typeof opts.newTab === "boolean" ? opts.newTab : getOpenLinksInNewTab();
+
+    if (opts.recordHistory !== false && opts.title && WC.storage && WC.storage.recordLocalHistory) {
+      WC.storage.recordLocalHistory(String(opts.title), trimmed);
+    }
+
+    if (WC.widgets && typeof WC.widgets.navigateToUrl === "function") {
+      WC.widgets.navigateToUrl(trimmed, { newTab });
+      return Promise.resolve(true);
+    }
+
+    if (newTab) {
+      global.open(trimmed, "_blank", "noopener,noreferrer");
+    } else {
+      global.location.href = trimmed;
+    }
+    return Promise.resolve(true);
+  }
+
   function dispatchHostCall(method, args) {
     const a = Array.isArray(args) ? args : [];
     switch (method) {
+      case "openUrl":
+        return hostOpenUrl(a[0], a[1]);
       case "getHistory":
         return queryHostHistory(a[0], a[1]);
       case "clearLocalHistory":
@@ -473,6 +513,8 @@
 
   function createDirectHostApi(shadowHost) {
     return {
+      prefersNewTab: () => getOpenLinksInNewTab(),
+      openUrl: (url, opts) => dispatchHostCall("openUrl", [url, opts]),
       getHistory: (q, max) => dispatchHostCall("getHistory", [q, max]),
       clearLocalHistory: () => dispatchHostCall("clearLocalHistory", []),
       readClipboard: () => dispatchHostCall("readClipboard", []),
@@ -539,13 +581,14 @@
     pruneDisconnectedFrames();
     const tokens = collectThemeTokens();
     const colorScheme = getActiveColorScheme();
+    const openLinksInNewTab = getOpenLinksInNewTab();
     activeFrames.forEach((entry) => {
       if (entry.iframe) {
         entry.iframe.style.colorScheme = colorScheme;
       }
       if (entry.iframe && entry.iframe.contentWindow) {
         try {
-          entry.iframe.contentWindow.postMessage({ type: "wc-tokens", tokens, colorScheme }, "*");
+          entry.iframe.contentWindow.postMessage({ type: "wc-tokens", tokens, colorScheme, openLinksInNewTab }, "*");
         } catch {}
       }
     });
@@ -903,6 +946,7 @@
             initialStorage,
             tokens: collectThemeTokens(),
             colorScheme: liveScheme,
+            openLinksInNewTab: getOpenLinksInNewTab(),
             suppressInlineError: typeof opts.onError === "function"
           },
           "*"
@@ -992,6 +1036,7 @@
 
   WC.sandbox = {
     canUseDirectEval,
+    getOpenLinksInNewTab,
     queryHostHistory,
     dispatchHostCall,
     syncThemeTokens,
@@ -1004,6 +1049,9 @@
     },
     setToastNotifier(fn) {
       toastNotifier = fn;
+    },
+    setLinkTargetGetter(fn) {
+      linkTargetGetter = typeof fn === "function" ? fn : null;
     },
     permissions: {
       isSupported: hasOptionalPermissionsApi,

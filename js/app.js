@@ -15,6 +15,8 @@
   let lastFocusedBeforeDrawer = null;
   let lastScreenKey = "";
   let promptedScreenKey = "";
+  let urlDragDepth = 0;
+  let isInternalPageDrag = false;
 
   // ---------- Toast Utility (Supports Single or Multiple Action Buttons) ----------
   function showToast(message, type, action) {
@@ -495,7 +497,7 @@
           mode: "google",
           aiProvider: "chatgpt",
           placeholder: "輸入關鍵字搜尋，或切換 AI 引擎提問",
-          newTab: true
+          openMode: "inherit"
         }
       };
     } else if (type === "shortcut") {
@@ -523,6 +525,381 @@
 
     if (type === "shortcut") {
       openBuiltInConfigModal(widget.id);
+    }
+  }
+
+  // ---------- Quick-Add URL Shortcuts (Paste Ctrl+V & Drag-and-Drop to Grid) ----------
+  function isEditableTarget(event) {
+    const target = event && event.target;
+    const tag = (target && target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if (target && target.isContentEditable) return true;
+    if (event && typeof event.composedPath === "function") {
+      return event.composedPath().some((n) => {
+        if (!n) return false;
+        const t = n.tagName;
+        return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || Boolean(n.isContentEditable);
+      });
+    }
+    return false;
+  }
+
+  function isQuickAddShortcutBlocked() {
+    return (
+      !profile ||
+      !gridEngine ||
+      hasOpenModal() ||
+      Boolean(document.body && document.body.classList.contains("webshare-mode"))
+    );
+  }
+
+  function findNearestFreeShortcutSlot(widgets, targetX, targetY, cols, rows) {
+    if (WC.storage.isPlacementValid(widgets, { x: targetX, y: targetY, w: 1, h: 1 }, cols, rows)) {
+      return { x: targetX, y: targetY, exact: true };
+    }
+    let best = null;
+    let bestDistSq = Infinity;
+    for (let y = 1; y <= rows; y++) {
+      for (let x = 1; x <= cols; x++) {
+        if (!WC.storage.isPlacementValid(widgets, { x, y, w: 1, h: 1 }, cols, rows)) continue;
+        const dx = x - targetX;
+        const dy = y - targetY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < bestDistSq) {
+          bestDistSq = distSq;
+          best = { x, y, exact: false };
+        }
+      }
+    }
+    return best;
+  }
+
+  function findFirstFreeShortcutSlot(widgets, cols, rows) {
+    for (let y = 1; y <= rows; y++) {
+      for (let x = 1; x <= cols; x++) {
+        if (WC.storage.isPlacementValid(widgets, { x, y, w: 1, h: 1 }, cols, rows)) {
+          return { x, y };
+        }
+      }
+    }
+    return null;
+  }
+
+  function allocateSlotForQuickShortcut(preferredCell) {
+    const activePage = WC.storage.getActivePage(profile);
+    if (!activePage) return null;
+    const pageGrid = WC.storage.getPageGrid(profile, activePage);
+    const cols = pageGrid.cols;
+    const rows = pageGrid.rows;
+
+    if (preferredCell && Number.isInteger(preferredCell.x) && Number.isInteger(preferredCell.y)) {
+      const clampedX = Math.max(1, Math.min(cols, preferredCell.x));
+      const clampedY = Math.max(1, Math.min(rows, preferredCell.y));
+      const nearest = findNearestFreeShortcutSlot(activePage.widgets, clampedX, clampedY, cols, rows);
+      if (nearest) {
+        return { x: nearest.x, y: nearest.y, relocated: !nearest.exact };
+      }
+    } else {
+      const first = findFirstFreeShortcutSlot(activePage.widgets, cols, rows);
+      if (first) {
+        return { x: first.x, y: first.y, relocated: false };
+      }
+    }
+
+    if (pageGrid.rows < WC.storage.MAX_ROWS) {
+      pageGrid.rows += 1;
+      return { x: 1, y: pageGrid.rows, relocated: Boolean(preferredCell) };
+    }
+
+    return null;
+  }
+
+  function normalizeUrlForLookup(urlStr) {
+    try {
+      const u = new URL(urlStr);
+      u.hash = "";
+      return u.href.replace(/\/+$/, "").toLowerCase();
+    } catch {
+      return String(urlStr || "").replace(/\/+$/, "").toLowerCase();
+    }
+  }
+
+  function chromeApiCall(fn, arg) {
+    return new Promise((resolve) => {
+      try {
+        let settled = false;
+        const done = (res) => {
+          if (settled) return;
+          settled = true;
+          resolve(res || null);
+        };
+        const ret = fn(arg, (res) => {
+          if (global.chrome && global.chrome.runtime && global.chrome.runtime.lastError) {
+            done(null);
+          } else {
+            done(res);
+          }
+        });
+        if (ret && typeof ret.then === "function") {
+          ret.then(done, () => done(null));
+        }
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  async function lookupBrowserTitleForUrl(urlStr) {
+    if (!global.chrome) return "";
+    const targetNorm = normalizeUrlForLookup(urlStr);
+    const pickTitle = (title) => {
+      const clean = String(title || "").replace(/\s+/g, " ").trim();
+      if (!clean) return "";
+      const normClean = clean.replace(/\/+$/, "").toLowerCase();
+      if (normClean === targetNorm || normClean === targetNorm.replace(/^https?:\/\//, "")) {
+        return "";
+      }
+      return clean.slice(0, 48);
+    };
+
+    if (global.chrome.tabs && typeof global.chrome.tabs.query === "function") {
+      const tabs = await chromeApiCall((q, cb) => global.chrome.tabs.query(q, cb), {});
+      if (Array.isArray(tabs)) {
+        const hit = tabs.find((t) => t && t.url && normalizeUrlForLookup(t.url) === targetNorm && pickTitle(t.title));
+        if (hit) return pickTitle(hit.title);
+      }
+    }
+
+    if (global.chrome.bookmarks && typeof global.chrome.bookmarks.search === "function") {
+      const bms = await chromeApiCall((q, cb) => global.chrome.bookmarks.search(q, cb), { url: urlStr });
+      if (Array.isArray(bms)) {
+        const hit = bms.find((b) => b && pickTitle(b.title));
+        if (hit) return pickTitle(hit.title);
+      }
+    }
+
+    if (global.chrome.history && typeof global.chrome.history.search === "function") {
+      const hist = await chromeApiCall((q, cb) => global.chrome.history.search(q, cb), {
+        text: urlStr,
+        maxResults: 8,
+        startTime: 0
+      });
+      if (Array.isArray(hist)) {
+        const hit = hist.find((h) => h && h.url && normalizeUrlForLookup(h.url) === targetNorm && pickTitle(h.title));
+        if (hit) return pickTitle(hit.title);
+      }
+    }
+
+    return "";
+  }
+
+  function enrichShortcutTitleFromBrowser(pageId, widgetId, urlStr, initialAutoLabel) {
+    if (!global.chrome) return;
+    lookupBrowserTitleForUrl(urlStr).then((browserTitle) => {
+      if (!browserTitle || !profile) return;
+      const page = profile.pages.find((p) => p.id === pageId);
+      if (!page) return;
+      const w = page.widgets.find((item) => item.id === widgetId);
+      if (!w || w.type !== "shortcut" || !w.config) return;
+      // Do not overwrite if user already customized the label
+      if (w.config.label !== initialAutoLabel) return;
+
+      w.config.label = browserTitle;
+      w.config.icon = WC.widgets.inferShortcutIcon(browserTitle, urlStr);
+      WC.storage.saveProfile(profile);
+
+      if (profile.activePageId === pageId) {
+        const card = document.querySelector(`.widget-card[data-id="${CSS.escape(widgetId)}"]`);
+        if (card) {
+          const link = card.querySelector(".w-shortcut");
+          const labelEl = card.querySelector(".shortcut-label");
+          if (link) link.title = `${browserTitle} (${w.config.url})`;
+          if (labelEl) labelEl.textContent = browserTitle;
+        }
+        if (selectedWidgetId === widgetId) {
+          syncSelectedToolbar();
+        }
+      }
+    });
+  }
+
+  function undoQuickAddedWidgets(pageId, widgetIds) {
+    if (!profile || !Array.isArray(widgetIds) || widgetIds.length === 0) return;
+    const page = profile.pages.find((p) => p.id === pageId) || WC.storage.getActivePage(profile);
+    if (!page) return;
+
+    const removeSet = new Set(widgetIds);
+    const beforeLen = page.widgets.length;
+    page.widgets = page.widgets.filter((item) => !removeSet.has(item.id));
+    if (page.widgets.length === beforeLen) return;
+
+    if (profile.activePageId === page.id) {
+      profile.widgets = page.widgets;
+      if (selectedWidgetId && removeSet.has(selectedWidgetId)) {
+        selectedWidgetId = null;
+        gridEngine.setSelectedId(null);
+      }
+    }
+
+    persistAndRender();
+    showToast(widgetIds.length > 1 ? `已復原 ${beforeLen - page.widgets.length} 個連結捷徑` : "已復原加入的連結捷徑", "info");
+  }
+
+  function quickAddShortcuts(entries, options) {
+    if (!Array.isArray(entries) || entries.length === 0 || isQuickAddShortcutBlocked()) return;
+    const opts = options || {};
+    const activePage = WC.storage.getActivePage(profile);
+    if (!activePage) return;
+
+    const MAX_BATCH = 20;
+    const batch = entries.slice(0, MAX_BATCH);
+    const created = [];
+    let relocatedFirst = false;
+    let skippedFull = 0;
+
+    batch.forEach((entry, idx) => {
+      const preferred = idx === 0 && opts.preferredCell ? opts.preferredCell : null;
+      const slot = allocateSlotForQuickShortcut(preferred);
+      if (!slot) {
+        skippedFull += 1;
+        return;
+      }
+      if (idx === 0 && slot.relocated) {
+        relocatedFirst = true;
+      }
+
+      const meta = WC.widgets.resolveShortcutMeta(entry.url, entry.label);
+      const widget = {
+        id: WC.storage.generateId("s"),
+        type: "shortcut",
+        x: slot.x,
+        y: slot.y,
+        w: 1,
+        h: 1,
+        config: {
+          label: meta.label,
+          url: meta.url,
+          icon: meta.icon,
+          useFavicon: meta.useFavicon
+        }
+      };
+
+      activePage.widgets.push(widget);
+      created.push({ widget, meta });
+    });
+
+    if (created.length === 0) {
+      showToast("目前分頁網格已滿，請先挪出空格或切換分頁", "error");
+      return;
+    }
+
+    profile.widgets = activePage.widgets;
+    persistAndRender();
+
+    const pageId = activePage.id;
+    const createdIds = created.map((c) => c.widget.id);
+    created.forEach(({ widget, meta }) => {
+      gridEngine.flashWidget(widget.id);
+      if (!meta.hasExplicitTitle) {
+        enrichShortcutTitleFromBrowser(pageId, widget.id, meta.url, meta.label);
+      }
+    });
+
+    if (created.length === 1) {
+      const { widget } = created[0];
+      const posText = `X${widget.x} Y${widget.y}`;
+      const msg = relocatedFirst
+        ? `目標格已佔用，已將「${widget.config.label}」加入至鄰近空格（${posText}）`
+        : `已加入連結「${widget.config.label}」（${posText}）`;
+      showToast(msg, "success", [
+        {
+          label: "編輯",
+          onClick: () => {
+            if (profile.activePageId !== pageId) {
+              switchPage(pageId);
+            }
+            openBuiltInConfigModal(widget.id);
+          }
+        },
+        {
+          label: "復原",
+          variant: "secondary",
+          onClick: () => undoQuickAddedWidgets(pageId, createdIds)
+        }
+      ]);
+    } else {
+      const extraNote = skippedFull > 0 ? `（另有 ${skippedFull} 個因格網已滿未加入）` : "";
+      showToast(`已快速加入 ${created.length} 個連結捷徑${extraNote}`, "success", [
+        {
+          label: "復原全部",
+          variant: "secondary",
+          onClick: () => undoQuickAddedWidgets(pageId, createdIds)
+        }
+      ]);
+    }
+  }
+
+  function updateUrlDropHint(visible, text) {
+    const hintEl = document.getElementById("url-drop-hint");
+    const textEl = document.getElementById("url-drop-hint-text");
+    if (!hintEl) return;
+    hintEl.classList.toggle("is-visible", Boolean(visible));
+    hintEl.setAttribute("aria-hidden", visible ? "false" : "true");
+    if (textEl && typeof text === "string") {
+      textEl.textContent = text;
+    }
+  }
+
+  function resetUrlDragState() {
+    urlDragDepth = 0;
+    if (gridEngine) {
+      gridEngine.hideDropGhost();
+      gridEngine.setUrlDragActive(false);
+    }
+    updateUrlDropHint(false);
+  }
+
+  function previewUrlDropAtPoint(clientX, clientY) {
+    if (!gridEngine || !profile) return;
+    const dims = gridEngine.getDimensions();
+    const cell = gridEngine.getCellFromClientPoint(clientX, clientY);
+
+    if (cell.inside) {
+      const exactFree = WC.storage.isPlacementValid(
+        profile.widgets,
+        { x: cell.col, y: cell.row, w: 1, h: 1 },
+        dims.cols,
+        dims.rows
+      );
+      if (exactFree) {
+        gridEngine.showDropGhost(cell.col, cell.row, 1, 1, true, `+ 連結 X${cell.col} Y${cell.row}`);
+        updateUrlDropHint(true, `放開滑鼠即可在 X${cell.col} Y${cell.row} 建立連結捷徑`);
+      } else {
+        const nearest = findNearestFreeShortcutSlot(profile.widgets, cell.col, cell.row, dims.cols, dims.rows);
+        if (nearest) {
+          gridEngine.showDropGhost(cell.col, cell.row, 1, 1, false, `已佔用 → X${nearest.x} Y${nearest.y}`);
+          updateUrlDropHint(true, `X${cell.col} Y${cell.row} 已佔用，放開將自動加入鄰近空格 X${nearest.x} Y${nearest.y}`);
+        } else if (dims.rows < WC.storage.MAX_ROWS) {
+          gridEngine.showDropGhost(cell.col, cell.row, 1, 1, false, `已滿 → 新增第 ${dims.rows + 1} 列`);
+          updateUrlDropHint(true, `目前格網已滿，放開將自動擴充新列建立連結捷徑`);
+        } else {
+          gridEngine.showDropGhost(cell.col, cell.row, 1, 1, false, "格網已滿");
+          updateUrlDropHint(true, "目前分頁格網已滿，請先挪出空格");
+        }
+      }
+      return;
+    }
+
+    const firstFree = findFirstFreeShortcutSlot(profile.widgets, dims.cols, dims.rows);
+    if (firstFree) {
+      gridEngine.showDropGhost(firstFree.x, firstFree.y, 1, 1, true, `+ 連結 X${firstFree.x} Y${firstFree.y}`);
+      updateUrlDropHint(true, `拖曳至任意空格可指定位置，或直接放開自動加入 X${firstFree.x} Y${firstFree.y}`);
+    } else if (dims.rows < WC.storage.MAX_ROWS) {
+      gridEngine.hideDropGhost();
+      updateUrlDropHint(true, "目前格網已滿，放開將自動擴充新列建立連結捷徑");
+    } else {
+      gridEngine.hideDropGhost();
+      updateUrlDropHint(true, "目前分頁格網已滿，請先挪出空格");
     }
   }
 
@@ -766,30 +1143,80 @@
     fieldsEl.innerHTML = "";
 
     const cfg = w.config || {};
+    const globalNewTabLabel = profile.settings.openLinksInNewTab ? "另開新分頁" : "目前分頁開啟";
 
     if (w.type === "shortcut") {
+      const scOpenMode = cfg.openMode === "same" || cfg.openMode === "new" ? cfg.openMode : "inherit";
       fieldsEl.innerHTML = `
-        <div class="form-group">
-          <label for="f-label">顯示名稱</label>
-          <input type="text" id="f-label" value="${escapeAttr(cfg.label || "")}" required />
-        </div>
         <div class="form-group">
           <label for="f-url">目標網址 (URL)</label>
           <input type="text" id="f-url" value="${escapeAttr(cfg.url || "https://")}" placeholder="https://example.com 或 chrome://extensions" required />
         </div>
         <div class="form-group">
+          <label for="f-label">顯示名稱（留空將依網址自動推斷）</label>
+          <input type="text" id="f-label" value="${escapeAttr(cfg.label === "新捷徑" ? "" : cfg.label || "")}" placeholder="例如：GitHub（可留空）" />
+        </div>
+        <div class="form-group">
           <label for="f-icon">備用縮寫文字（2 字內，無圖示時顯示）</label>
-          <input type="text" id="f-icon" value="${escapeAttr(cfg.icon || "")}" maxlength="3" />
+          <input type="text" id="f-icon" value="${escapeAttr(cfg.icon || "")}" maxlength="3" placeholder="自動推斷" />
+        </div>
+        <div class="form-group">
+          <label for="f-shortcut-open-mode">連結開啟方式</label>
+          <select id="f-shortcut-open-mode">
+            <option value="inherit" ${scOpenMode === "inherit" ? "selected" : ""}>跟隨全域設定（目前：${globalNewTabLabel}）</option>
+            <option value="same" ${scOpenMode === "same" ? "selected" : ""}>在目前分頁開啟</option>
+            <option value="new" ${scOpenMode === "new" ? "selected" : ""}>另開新分頁</option>
+          </select>
         </div>
         <label class="checkbox-row">
           <input type="checkbox" id="f-favicon" ${cfg.useFavicon !== false ? "checked" : ""} />
           <span>自動抓取網站 Favicon（無法載入時顯示縮寫文字）</span>
         </label>
       `;
+
+      const urlInput = document.getElementById("f-url");
+      const labelInput = document.getElementById("f-label");
+      const iconInput = document.getElementById("f-icon");
+      let labelTouched = Boolean(labelInput && labelInput.value.trim());
+      let iconTouched = Boolean(iconInput && iconInput.value.trim() && iconInput.value.trim() !== "LK");
+
+      if (labelInput) {
+        labelInput.addEventListener("input", () => {
+          labelTouched = labelInput.value.trim().length > 0;
+        });
+      }
+      if (iconInput) {
+        iconInput.addEventListener("input", () => {
+          iconTouched = iconInput.value.trim().length > 0;
+        });
+      }
+      if (urlInput) {
+        const syncAutoFields = () => {
+          const parsed = WC.widgets.parseShortcutUrlCandidate(urlInput.value);
+          if (!parsed) return;
+          const inferredLabel = WC.widgets.inferShortcutLabel(parsed.url, parsed.label);
+          if (labelInput && !labelTouched) {
+            labelInput.placeholder = `${inferredLabel}（留空自動套用）`;
+          }
+          if (iconInput && !iconTouched) {
+            iconInput.value = WC.widgets.inferShortcutIcon(inferredLabel, parsed.url);
+          }
+        };
+        urlInput.addEventListener("input", syncAutoFields);
+        syncAutoFields();
+      }
     } else if (w.type === "search") {
       const providerOptions = Object.keys(WC.widgets.AI_PROVIDERS)
         .map((k) => `<option value="${k}" ${cfg.aiProvider === k ? "selected" : ""}>${WC.widgets.AI_PROVIDERS[k].name}</option>`)
         .join("");
+      const searchOpenMode =
+        cfg.openMode === "same" || cfg.openMode === "new" || cfg.openMode === "inherit"
+          ? cfg.openMode
+          : typeof cfg.newTab === "boolean"
+            ? cfg.newTab
+              ? "new"
+              : "same"
+            : "inherit";
 
       fieldsEl.innerHTML = `
         <div class="form-row-2">
@@ -809,14 +1236,28 @@
           <label for="f-search-ph">輸入框提示文字</label>
           <input type="text" id="f-search-ph" value="${escapeAttr(cfg.placeholder || "")}" />
         </div>
-        <label class="checkbox-row">
-          <input type="checkbox" id="f-search-newtab" ${cfg.newTab !== false ? "checked" : ""} />
-          <span>於新分頁開啟結果</span>
-        </label>
+        <div class="form-group">
+          <label for="f-search-open-mode">搜尋結果開啟方式</label>
+          <select id="f-search-open-mode">
+            <option value="inherit" ${searchOpenMode === "inherit" ? "selected" : ""}>跟隨全域設定（目前：${globalNewTabLabel}）</option>
+            <option value="same" ${searchOpenMode === "same" ? "selected" : ""}>在目前分頁開啟</option>
+            <option value="new" ${searchOpenMode === "new" ? "selected" : ""}>另開新分頁</option>
+          </select>
+        </div>
       `;
     }
 
     openModal("modal-widget-config");
+
+    if (w.type === "shortcut") {
+      const urlInput = document.getElementById("f-url");
+      if (urlInput) {
+        urlInput.focus();
+        if (cfg.label === "新捷徑" || !cfg.label) {
+          urlInput.select();
+        }
+      }
+    }
   }
 
   function handleSaveBuiltInConfig(e) {
@@ -841,18 +1282,33 @@
     w.h = nextH;
 
     if (w.type === "shortcut") {
+      const rawUrl = document.getElementById("f-url").value;
+      const parsed = WC.widgets.parseShortcutUrlCandidate(rawUrl);
+      const safeUrl = parsed ? parsed.url : WC.widgets.safeShortcutUrl(rawUrl);
+      const rawLabel = document.getElementById("f-label").value.trim();
+      const label = rawLabel || WC.widgets.inferShortcutLabel(safeUrl, parsed ? parsed.label : "");
+      const rawIcon = document.getElementById("f-icon").value.trim();
+      const icon = rawIcon || WC.widgets.inferShortcutIcon(label, safeUrl);
+
+      const openModeEl = document.getElementById("f-shortcut-open-mode");
+      const openMode = openModeEl && (openModeEl.value === "same" || openModeEl.value === "new") ? openModeEl.value : "inherit";
+
       w.config = {
-        label: document.getElementById("f-label").value.trim() || "捷徑",
-        url: WC.widgets.safeShortcutUrl(document.getElementById("f-url").value),
-        icon: document.getElementById("f-icon").value.trim() || "LK",
-        useFavicon: document.getElementById("f-favicon").checked
+        label,
+        url: safeUrl,
+        icon,
+        useFavicon: document.getElementById("f-favicon").checked,
+        openMode
       };
     } else if (w.type === "search") {
+      const openModeEl = document.getElementById("f-search-open-mode");
+      const openMode = openModeEl && (openModeEl.value === "same" || openModeEl.value === "new") ? openModeEl.value : "inherit";
+
       w.config = {
         mode: document.getElementById("f-search-mode").value,
         aiProvider: document.getElementById("f-search-ai").value,
         placeholder: document.getElementById("f-search-ph").value.trim(),
-        newTab: document.getElementById("f-search-newtab").checked
+        openMode
       };
     }
 
@@ -1185,11 +1641,45 @@
     });
   }
 
+  function syncCustomPaletteEditorFields() {
+    const s = profile.settings;
+    const editorEl = document.getElementById("custom-palette-editor");
+    if (!editorEl) return;
+
+    const isCustom = s.palette === "custom";
+    editorEl.classList.toggle("hidden", !isCustom);
+
+    const cp = WC.storage.normalizeCustomPalette(s.customPalette);
+    s.customPalette = cp;
+
+    ["paper", "surface", "ink", "accent", "accent2"].forEach((key) => {
+      const colorEl = document.getElementById(`cp-${key}`);
+      const hexEl = document.getElementById(`cp-${key}-hex`);
+      if (colorEl && colorEl.value.toLowerCase() !== cp[key].toLowerCase()) {
+        colorEl.value = cp[key];
+      }
+      if (hexEl && document.activeElement !== hexEl) {
+        hexEl.value = cp[key].toUpperCase();
+      }
+    });
+
+    const badge = document.getElementById("custom-contrast-badge");
+    if (badge && WC.grid && typeof WC.grid.getContrastRatio === "function") {
+      const ratioSurface = WC.grid.getContrastRatio(cp.surface, cp.ink);
+      const ratioPaper = WC.grid.getContrastRatio(cp.paper, cp.ink);
+      const minRatio = Math.min(ratioSurface, ratioPaper);
+      const ok = minRatio >= 4.5;
+      badge.textContent = `文字對比 ${minRatio.toFixed(1)}:1 · ${ok ? "清晰" : "偏低"}`;
+      badge.classList.toggle("is-warn", !ok);
+    }
+  }
+
   function syncAppearanceDrawerFields() {
     const s = profile.settings;
     document.querySelectorAll("[data-palette-pick]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.palettePick === s.palette);
     });
+    syncCustomPaletteEditorFields();
 
     const urlInput = document.getElementById("bg-image-url");
     urlInput.value = s.bgImage && !s.bgImage.startsWith("data:") ? s.bgImage : "";
@@ -1238,6 +1728,18 @@
     }
     if (scaleSelect) {
       scaleSelect.value = s.scaleMode === "contain" ? "contain" : "shrink";
+    }
+
+    const linkTargetSelect = document.getElementById("setting-link-target");
+    if (linkTargetSelect) {
+      linkTargetSelect.value = s.openLinksInNewTab ? "new" : "same";
+    }
+    const linkTargetHint = document.getElementById("link-target-env-hint");
+    if (linkTargetHint) {
+      const isGhPages = WC.storage && typeof WC.storage.isGitHubPagesHost === "function" && WC.storage.isGitHubPagesHost();
+      linkTargetHint.textContent = isGhPages
+        ? "目前為 GitHub Pages 線上展示環境，預設為「另開新分頁」（你仍可隨時手動切換）；中鍵或 Ctrl / Cmd + 點擊皆可另開。"
+        : "目前為瀏覽器新分頁／本機環境，預設在「目前分頁開啟」；隨時可用中鍵或 Ctrl / Cmd + 點擊另開新分頁。";
     }
 
     const dims = gridEngine.getDimensions();
@@ -1474,7 +1976,7 @@
       });
     });
 
-    // Palette picker buttons
+    // Palette picker buttons (5 built-in presets + custom palette)
     document.querySelectorAll("[data-palette-pick]").forEach((btn) => {
       btn.addEventListener("click", () => {
         profile.settings.palette = btn.dataset.palettePick;
@@ -1483,6 +1985,90 @@
         syncAppearanceDrawerFields();
       });
     });
+
+    // Custom Palette Live Color Pickers, Hex Inputs, Preset Seeding & Auto-Contrast
+    let customPaletteSaveTimer = null;
+    function applyCustomPaletteColor(key, rawHex, immediateSave) {
+      const cp = WC.storage.normalizeCustomPalette(profile.settings.customPalette);
+      const normalized = WC.storage.normalizeHexColor(rawHex, null);
+      if (!normalized) return false;
+
+      cp[key] = normalized;
+      profile.settings.customPalette = cp;
+      profile.settings.palette = "custom";
+      gridEngine.applyAppearanceAndGrid(profile);
+      syncAppearanceDrawerFields();
+
+      if (immediateSave) {
+        clearTimeout(customPaletteSaveTimer);
+        WC.storage.saveProfile(profile);
+      } else {
+        clearTimeout(customPaletteSaveTimer);
+        customPaletteSaveTimer = setTimeout(() => {
+          WC.storage.saveProfile(profile);
+        }, 120);
+      }
+      return true;
+    }
+
+    document.querySelectorAll("[data-cp-key]").forEach((colorInput) => {
+      const key = colorInput.dataset.cpKey;
+      colorInput.addEventListener("input", () => {
+        applyCustomPaletteColor(key, colorInput.value, false);
+      });
+      colorInput.addEventListener("change", () => {
+        applyCustomPaletteColor(key, colorInput.value, true);
+      });
+    });
+
+    document.querySelectorAll("[data-cp-hex]").forEach((hexInput) => {
+      const key = hexInput.dataset.cpHex;
+      hexInput.addEventListener("input", () => {
+        applyCustomPaletteColor(key, hexInput.value, false);
+      });
+      hexInput.addEventListener("change", () => {
+        if (!applyCustomPaletteColor(key, hexInput.value, true)) {
+          syncCustomPaletteEditorFields();
+        }
+      });
+      hexInput.addEventListener("blur", () => {
+        syncCustomPaletteEditorFields();
+      });
+    });
+
+    const seedSelect = document.getElementById("custom-palette-seed");
+    if (seedSelect) {
+      seedSelect.addEventListener("change", () => {
+        const presetId = seedSelect.value;
+        if (!presetId) return;
+        const presetHex = WC.storage.PRESET_PALETTE_HEX && WC.storage.PRESET_PALETTE_HEX[presetId];
+        if (presetHex) {
+          profile.settings.customPalette = Object.assign({}, presetHex);
+          profile.settings.palette = "custom";
+          WC.storage.saveProfile(profile);
+          gridEngine.applyAppearanceAndGrid(profile);
+          syncAppearanceDrawerFields();
+          showToast("已載入預設色系作為自訂起點", "success");
+        }
+        seedSelect.value = "";
+      });
+    }
+
+    const autoContrastBtn = document.getElementById("btn-custom-auto-contrast");
+    if (autoContrastBtn) {
+      autoContrastBtn.addEventListener("click", () => {
+        const cp = WC.storage.normalizeCustomPalette(profile.settings.customPalette);
+        const suggested = WC.grid.suggestSurfaceAndInk(cp.paper);
+        cp.surface = suggested.surface;
+        cp.ink = suggested.ink;
+        profile.settings.customPalette = cp;
+        profile.settings.palette = "custom";
+        WC.storage.saveProfile(profile);
+        gridEngine.applyAppearanceAndGrid(profile);
+        syncAppearanceDrawerFields();
+        showToast("已依目前背景自動調整卡片底色與高對比文字色", "success");
+      });
+    }
 
     // Wallpaper URL / Upload / Clear / Sliders
     document.getElementById("btn-apply-bg-url").addEventListener("click", () => {
@@ -1731,6 +2317,22 @@
       });
     }
 
+    const linkTargetEl = document.getElementById("setting-link-target");
+    if (linkTargetEl) {
+      linkTargetEl.addEventListener("change", () => {
+        profile.settings.openLinksInNewTab = linkTargetEl.value === "new";
+        WC.storage.saveProfile(profile);
+        gridEngine.syncLinkTargets(profile);
+        syncAppearanceDrawerFields();
+        showToast(
+          profile.settings.openLinksInNewTab
+            ? "已設為預設「另開新分頁」開啟連結與搜尋"
+            : "已設為預設「目前分頁」開啟連結與搜尋",
+          "success"
+        );
+      });
+    }
+
     document.getElementById("btn-save-grid-settings").addEventListener("click", () => applyGridControlsFromDrawer(false));
 
     document.getElementById("btn-fill-grid-by-cell").addEventListener("click", () => {
@@ -1885,17 +2487,89 @@
       if (!document.hidden) evaluateCurrentScreen(false);
     });
 
+    // Quick-Add URL Shortcut: Global Ctrl+V Paste
+    document.addEventListener("paste", (e) => {
+      if (isQuickAddShortcutBlocked() || isEditableTarget(e)) return;
+      const entries = WC.widgets.extractShortcutEntriesFromDataTransfer(e.clipboardData);
+      if (entries.length === 0) return;
+      e.preventDefault();
+      quickAddShortcuts(entries, { source: "paste" });
+    });
+
+    // Quick-Add URL Shortcut: External Drag-and-Drop onto Grid
+    document.addEventListener("dragstart", () => {
+      isInternalPageDrag = true;
+    });
+    document.addEventListener("dragend", () => {
+      isInternalPageDrag = false;
+      resetUrlDragState();
+    });
+
+    document.addEventListener("dragenter", (e) => {
+      if (isInternalPageDrag || isQuickAddShortcutBlocked() || isEditableTarget(e)) return;
+      if (!WC.widgets.isLikelyUrlDataTransfer(e.dataTransfer)) return;
+      e.preventDefault();
+      urlDragDepth += 1;
+      gridEngine.setUrlDragActive(true);
+      previewUrlDropAtPoint(e.clientX, e.clientY);
+    });
+
+    document.addEventListener("dragover", (e) => {
+      if (isInternalPageDrag || isQuickAddShortcutBlocked()) return;
+      if (isEditableTarget(e)) {
+        gridEngine.hideDropGhost();
+        updateUrlDropHint(false);
+        return;
+      }
+      if (!WC.widgets.isLikelyUrlDataTransfer(e.dataTransfer)) return;
+      e.preventDefault();
+      if (e.dataTransfer) {
+        try {
+          e.dataTransfer.dropEffect = "copy";
+        } catch {}
+      }
+      gridEngine.setUrlDragActive(true);
+      previewUrlDropAtPoint(e.clientX, e.clientY);
+    });
+
+    document.addEventListener("dragleave", (e) => {
+      if (urlDragDepth <= 0) return;
+      urlDragDepth = Math.max(0, urlDragDepth - 1);
+      if (urlDragDepth === 0 || e.relatedTarget === null) {
+        resetUrlDragState();
+      }
+    });
+
+    document.addEventListener("drop", (e) => {
+      const wasInternal = isInternalPageDrag;
+      isInternalPageDrag = false;
+      if (wasInternal || isQuickAddShortcutBlocked() || isEditableTarget(e)) {
+        resetUrlDragState();
+        return;
+      }
+      if (!WC.widgets.isLikelyUrlDataTransfer(e.dataTransfer)) {
+        resetUrlDragState();
+        return;
+      }
+      e.preventDefault();
+      const entries = WC.widgets.extractShortcutEntriesFromDataTransfer(e.dataTransfer);
+      const cell = gridEngine.getCellFromClientPoint(e.clientX, e.clientY);
+      resetUrlDragState();
+      if (entries.length === 0) return;
+      quickAddShortcuts(entries, {
+        source: "drop",
+        preferredCell: cell.inside ? { x: cell.col, y: cell.row } : null
+      });
+    });
+
+    global.addEventListener("blur", resetUrlDragState);
+
     // Keyboard shortcuts (Escape to close drawer / exit edit mode, E to toggle edit mode)
     document.addEventListener("keydown", (e) => {
-      const tag = (e.target && e.target.tagName) || "";
-      const isTyping =
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        (e.target && e.target.isContentEditable) ||
-        (e.composedPath && e.composedPath().some((n) => n && (n.tagName === "INPUT" || n.tagName === "TEXTAREA")));
+      const isTyping = isEditableTarget(e);
 
       if (e.key === "Escape") {
+        resetUrlDragState();
         if (hasOpenModal()) {
           closeAllModals();
         } else if (gridEngine.isEditMode()) {
@@ -1918,6 +2592,9 @@
     profile = WC.storage.loadProfile();
     WC.sandbox.setPermissionHandler(handleSandboxPermissionRequired);
     WC.sandbox.setToastNotifier(showToast);
+    if (typeof WC.sandbox.setLinkTargetGetter === "function") {
+      WC.sandbox.setLinkTargetGetter(() => Boolean(profile && profile.settings && profile.settings.openLinksInNewTab));
+    }
     gridEngine = WC.grid.createGridEngine({
       gridEl: document.getElementById("desktop-grid"),
       guidesEl: document.getElementById("grid-guides"),

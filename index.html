@@ -138,6 +138,10 @@
 
   <!-- Full-Viewport Freeform Desktop Grid Canvas -->
   <main class="workspace" id="main">
+    <div class="url-drop-hint" id="url-drop-hint" aria-live="polite" aria-hidden="true">
+      <span class="url-drop-hint-dot" aria-hidden="true"></span>
+      <span id="url-drop-hint-text">放開滑鼠即可在目標格建立連結捷徑</span>
+    </div>
     <div class="grid-stage-box" id="grid-stage-box">
       <div class="grid-stage" id="grid-stage">
         <div class="grid-guides" id="grid-guides" aria-hidden="true"></div>
@@ -196,8 +200,8 @@
                 </div>
                 <div class="catalog-info">
                   <h3>固定網址捷徑</h3>
-                  <p>精準 1 × 1 常駐書籤方塊，自動抓取網站圖示或自訂縮寫文字。</p>
-                  <span class="size-tag">基礎元件 · 預設 1 × 1</span>
+                  <p>精準 1 × 1 常駐書籤方塊，自動抓取網站圖示或縮寫文字；亦可在桌面直接按 Ctrl+V 貼上或拖曳網址至空格快速加入。</p>
+                  <span class="size-tag">基礎元件 · 預設 1 × 1 · 支援貼上／拖放</span>
                 </div>
               </div>
               <div class="catalog-actions">
@@ -488,6 +492,69 @@
                   <span class="palette-note">冷灰石底與鈷藍訊號</span>
                 </span>
               </button>
+              <button type="button" class="palette-card" data-palette-pick="custom">
+                <span class="palette-swatch" data-swatch="custom" aria-hidden="true"><span class="sw-bg"></span><span class="sw-ac"></span></span>
+                <span class="palette-meta">
+                  <span class="palette-name">自訂配色</span>
+                  <span class="palette-note">自由調整底色與強調色</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="custom-palette-editor hidden" id="custom-palette-editor">
+              <div class="custom-palette-head">
+                <span class="custom-palette-title">自訂配色設定</span>
+                <span class="custom-contrast-badge" id="custom-contrast-badge">對比 14.0:1 · 清晰</span>
+              </div>
+              <div class="custom-palette-tools">
+                <select id="custom-palette-seed" class="custom-seed-select" aria-label="從預設色系載入起點">
+                  <option value="">從預設色系複製起點…</option>
+                  <option value="rim-night">套用「夜幕暖橘」為起點</option>
+                  <option value="rim-station">套用「深海測站」為起點</option>
+                  <option value="slate-pine">套用「松林石板」為起點</option>
+                  <option value="furrow-paper">套用「暖紙墨黑」為起點</option>
+                  <option value="stone-draft">套用「石板製圖」為起點</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-custom-auto-contrast" title="依目前背景底色自動調整卡片底色與高對比文字色">自動配對比</button>
+              </div>
+              <div class="custom-color-grid">
+                <div class="custom-color-item">
+                  <label for="cp-paper">背景底色</label>
+                  <div class="custom-color-control">
+                    <input type="color" id="cp-paper" data-cp-key="paper" value="#141312" aria-label="選擇背景底色" />
+                    <input type="text" id="cp-paper-hex" class="custom-hex-input" data-cp-hex="paper" maxlength="7" spellcheck="false" value="#141312" aria-label="背景底色色碼" />
+                  </div>
+                </div>
+                <div class="custom-color-item">
+                  <label for="cp-surface">卡片底色</label>
+                  <div class="custom-color-control">
+                    <input type="color" id="cp-surface" data-cp-key="surface" value="#1d1b19" aria-label="選擇卡片底色" />
+                    <input type="text" id="cp-surface-hex" class="custom-hex-input" data-cp-hex="surface" maxlength="7" spellcheck="false" value="#1d1b19" aria-label="卡片底色色碼" />
+                  </div>
+                </div>
+                <div class="custom-color-item">
+                  <label for="cp-ink">主要文字</label>
+                  <div class="custom-color-control">
+                    <input type="color" id="cp-ink" data-cp-key="ink" value="#ecebe8" aria-label="選擇主要文字色" />
+                    <input type="text" id="cp-ink-hex" class="custom-hex-input" data-cp-hex="ink" maxlength="7" spellcheck="false" value="#ecebe8" aria-label="主要文字色碼" />
+                  </div>
+                </div>
+                <div class="custom-color-item">
+                  <label for="cp-accent">主強調色</label>
+                  <div class="custom-color-control">
+                    <input type="color" id="cp-accent" data-cp-key="accent" value="#eb8a44" aria-label="選擇主強調色" />
+                    <input type="text" id="cp-accent-hex" class="custom-hex-input" data-cp-hex="accent" maxlength="7" spellcheck="false" value="#eb8a44" aria-label="主強調色色碼" />
+                  </div>
+                </div>
+                <div class="custom-color-item">
+                  <label for="cp-accent2">次強調色</label>
+                  <div class="custom-color-control">
+                    <input type="color" id="cp-accent2" data-cp-key="accent2" value="#74aef0" aria-label="選擇次強調色" />
+                    <input type="text" id="cp-accent2-hex" class="custom-hex-input" data-cp-hex="accent2" maxlength="7" spellcheck="false" value="#74aef0" aria-label="次強調色色碼" />
+                  </div>
+                </div>
+              </div>
+              <p class="panel-desc custom-palette-note">其餘邊框、懸停底色、次要文字與深淺模式會自動推導並即時同步至所有沙盒微元件。</p>
             </div>
           </section>
 
@@ -573,6 +640,18 @@
               <select id="setting-scale-mode">
                 <option value="shrink">視窗過小時等比縮小，夠大時維持精準像素（推薦）</option>
                 <option value="contain">無論視窗大小皆等比縮放填滿畫面</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <h3>連結與搜尋開啟方式</h3>
+            <p class="panel-desc" id="link-target-env-hint">控制捷徑、搜尋列、書籤與歷史紀錄列表的預設開啟方式；無論設定為何，使用中鍵或 Ctrl / Cmd + 點擊皆可另開新分頁。</p>
+            <div class="form-group">
+              <label for="setting-link-target">點擊連結或送出搜尋時</label>
+              <select id="setting-link-target">
+                <option value="same">在目前分頁開啟（新分頁起始頁推薦）</option>
+                <option value="new">另開新分頁（保留起始頁工作台／GitHub Pages 預設）</option>
               </select>
             </div>
           </section>

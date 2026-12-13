@@ -24,8 +24,74 @@
     "rim-station",
     "slate-pine",
     "furrow-paper",
-    "stone-draft"
+    "stone-draft",
+    "custom"
   ]);
+
+  const PRESET_PALETTE_HEX = {
+    "rim-night": {
+      paper: "#141312",
+      surface: "#1d1b19",
+      ink: "#ecebe8",
+      accent: "#eb8a44",
+      accent2: "#74aef0"
+    },
+    "rim-station": {
+      paper: "#171f2e",
+      surface: "#202b3f",
+      ink: "#e9eef5",
+      accent: "#72cce0",
+      accent2: "#ebb15c"
+    },
+    "slate-pine": {
+      paper: "#16201c",
+      surface: "#1f2c27",
+      ink: "#edf0e6",
+      accent: "#6ec99b",
+      accent2: "#e0b868"
+    },
+    "furrow-paper": {
+      paper: "#f0ece3",
+      surface: "#faf8f4",
+      ink: "#26231e",
+      accent: "#c45a25",
+      accent2: "#2f7d57"
+    },
+    "stone-draft": {
+      paper: "#ebeef2",
+      surface: "#f8f9fb",
+      ink: "#232833",
+      accent: "#2e5cc5",
+      accent2: "#b85b2b"
+    }
+  };
+
+  function normalizeHexColor(val, fallback) {
+    if (typeof val !== "string") return fallback;
+    const raw = val.trim();
+    const shortMatch = raw.match(/^#?([0-9a-fA-F]{3})$/);
+    if (shortMatch) {
+      const h = shortMatch[1].toLowerCase();
+      return `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`;
+    }
+    const fullMatch = raw.match(/^#?([0-9a-fA-F]{6})$/);
+    if (fullMatch) {
+      return `#${fullMatch[1].toLowerCase()}`;
+    }
+    return fallback;
+  }
+
+  function normalizeCustomPalette(raw) {
+    const def = PRESET_PALETTE_HEX["rim-night"];
+    const src = raw && typeof raw === "object" ? raw : {};
+    return {
+      paper: normalizeHexColor(src.paper, def.paper),
+      surface: normalizeHexColor(src.surface, def.surface),
+      ink: normalizeHexColor(src.ink, def.ink),
+      accent: normalizeHexColor(src.accent, def.accent),
+      accent2: normalizeHexColor(src.accent2, def.accent2)
+    };
+  }
 
   const ALLOWED_WIDGET_TYPES = new Set([
     "search",
@@ -35,6 +101,22 @@
     "album",
     "custom-script"
   ]);
+
+  function isGitHubPagesHost() {
+    try {
+      const loc = global.location;
+      if (!loc) return false;
+      const proto = String(loc.protocol || "").toLowerCase();
+      const host = String(loc.hostname || "").toLowerCase();
+      return (proto === "https:" || proto === "http:") && (host === "github.io" || host.endsWith(".github.io"));
+    } catch {
+      return false;
+    }
+  }
+
+  function getDefaultOpenLinksInNewTab() {
+    return isGitHubPagesHost();
+  }
 
   function generateId(prefix) {
     return (prefix || "w") + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
@@ -95,19 +177,23 @@
     };
     const libId = map[copy.type];
     if (!libId) {
-      // Upgrade unmodified v2.0 WidgetCraft album / pomodoro to v2.1
+      // Upgrade unmodified official WidgetCraft micro-widgets (album/pomodoro v2.0, bookmarks v1.0, history v2.1)
       if (
         copy.type === "custom-script" &&
         copy.package &&
         copy.package.meta &&
-        copy.package.meta.author === "WidgetCraft" &&
-        copy.package.meta.version === "2.0"
+        copy.package.meta.author === "WidgetCraft"
       ) {
-        const upgradeMap = {
-          "相簿造景輪播": "lib-album",
-          "專注計時器": "lib-pomodoro"
-        };
-        const targetLibId = upgradeMap[copy.package.meta.name];
+        const ver = String(copy.package.meta.version || "");
+        const name = copy.package.meta.name;
+        let targetLibId = null;
+        if (ver === "2.0" && (name === "相簿造景輪播" || name === "專注計時器")) {
+          targetLibId = name === "相簿造景輪播" ? "lib-album" : "lib-pomodoro";
+        } else if (ver === "1.0" && name === "書籤查詢列表") {
+          targetLibId = "lib-bookmarks";
+        } else if (ver === "2.1" && name === "歷史紀錄列表") {
+          targetLibId = "lib-history";
+        }
         if (targetLibId) {
           const freshPkg = WC.defaults.getDefaultPackageById(targetLibId);
           if (freshPkg) {
@@ -340,7 +426,7 @@
     });
   }
 
-  function normalizeWidgetList(rawWidgets, cols, rows) {
+  function normalizeWidgetList(rawWidgets, cols, rows, isSchemaV5) {
     const placed = [];
     const maxCols = clampInt(cols, MIN_COLS, MAX_COLS, 16);
     const maxRows = clampInt(rows, MIN_ROWS, MAX_ROWS, 12);
@@ -352,6 +438,12 @@
       copy.h = Math.max(1, Math.min(maxRows, parseInt(copy.h, 10) || 1));
 
       copy = migrateLegacyWidgetToOpenSource(copy);
+
+      // Migrate legacy search widgets (v4 hardcoded newTab: true) to inherit the global link-target setting
+      if (!isSchemaV5 && copy.type === "search" && copy.config && !copy.config.openMode) {
+        copy.config.openMode = copy.config.newTab === false ? "same" : "inherit";
+        delete copy.config.newTab;
+      }
 
       const hasCoords =
         Number.isInteger(Number(copy.x)) &&
@@ -386,15 +478,21 @@
   function normalizeProfile(raw) {
     const settings = (raw && raw.settings) || {};
     const isSchemaV4 = Number(raw && raw.schemaVersion) >= 4;
+    const isSchemaV5 = Number(raw && raw.schemaVersion) >= 5;
     const gap = Number.isFinite(Number(settings.gap))
       ? Math.max(4, Math.min(20, Number(settings.gap)))
       : 8;
     const scaleMode = settings.scaleMode === "contain" ? "contain" : "shrink";
+    const openLinksInNewTab =
+      typeof settings.openLinksInNewTab === "boolean"
+        ? settings.openLinksInNewTab
+        : getDefaultOpenLinksInNewTab();
 
     let palette = typeof settings.palette === "string" ? settings.palette : "";
     if (!VALID_PALETTES.has(palette)) {
       palette = settings.theme === "light" ? "furrow-paper" : "rim-night";
     }
+    const customPalette = normalizeCustomPalette(settings.customPalette);
 
     const bgImage = typeof settings.bgImage === "string" ? settings.bgImage.trim() : "";
     const bgScrim = Number.isFinite(Number(settings.bgScrim))
@@ -412,7 +510,7 @@
         while (usedIds.has(pid)) pid = generateId("page");
         usedIds.add(pid);
         const pageGrid = deriveInitialPageGrid(p, settings, gap, isSchemaV4);
-        const normalizedWidgets = normalizeWidgetList(p.widgets, pageGrid.cols, pageGrid.rows);
+        const normalizedWidgets = normalizeWidgetList(p.widgets, pageGrid.cols, pageGrid.rows, isSchemaV5);
         const afterBounds = getWidgetsBounds(normalizedWidgets);
         pageGrid.cols = Math.min(MAX_COLS, Math.max(pageGrid.cols, afterBounds.maxRight));
         pageGrid.rows = Math.min(MAX_ROWS, Math.max(pageGrid.rows, afterBounds.maxBottom));
@@ -426,7 +524,7 @@
     } else {
       const mainRaw = { widgets: raw && raw.widgets };
       const pageGrid = deriveInitialPageGrid(mainRaw, settings, gap, isSchemaV4);
-      const normalizedWidgets = normalizeWidgetList(mainRaw.widgets, pageGrid.cols, pageGrid.rows);
+      const normalizedWidgets = normalizeWidgetList(mainRaw.widgets, pageGrid.cols, pageGrid.rows, isSchemaV5);
       const afterBounds = getWidgetsBounds(normalizedWidgets);
       pageGrid.cols = Math.min(MAX_COLS, Math.max(pageGrid.cols, afterBounds.maxRight));
       pageGrid.rows = Math.min(MAX_ROWS, Math.max(pageGrid.rows, afterBounds.maxBottom));
@@ -457,11 +555,13 @@
     const activePage = pages.find((p) => p.id === reqActiveId) || pages[0];
 
     return {
-      schemaVersion: 4,
+      schemaVersion: 5,
       settings: {
         gap,
         scaleMode,
+        openLinksInNewTab,
         palette,
+        customPalette,
         bgImage,
         bgScrim,
         surfaceAlpha
@@ -688,7 +788,7 @@
       activePage.widgets = profile.widgets;
     }
     return {
-      schemaVersion: 4,
+      schemaVersion: 5,
       settings: profile.settings,
       screenProfiles: profile.screenProfiles && typeof profile.screenProfiles === "object" ? profile.screenProfiles : {},
       activePageId: activePage ? activePage.id : "page-main",
@@ -742,6 +842,7 @@
 
   const LIBRARY_MIGRATED_KEY = "widgetcraft.library.v21";
   const LIBRARY_BOOKMARKS_KEY = "widgetcraft.library.v22";
+  const LIBRARY_LINK_TARGET_KEY = "widgetcraft.library.v23";
 
   // ---------- Dynamic Custom Micro-Widget Library (Add / Delete / Persist) ----------
   function loadCustomLibrary() {
@@ -815,6 +916,40 @@
           }
         }
         global.localStorage.setItem(LIBRARY_BOOKMARKS_KEY, "1");
+      }
+
+      // One-time non-destructive upgrade: refresh official Bookmarks & History widgets to respect global link target
+      if (!global.localStorage.getItem(LIBRARY_LINK_TARGET_KEY)) {
+        let touched = false;
+        clean.forEach((it) => {
+          if (
+            it.id === "lib-bookmarks" &&
+            it.package &&
+            it.package.meta &&
+            it.package.meta.author === "WidgetCraft" &&
+            it.package.meta.version === "1.0"
+          ) {
+            const freshBm = WC.defaults.getDefaultPackageById("lib-bookmarks");
+            if (freshBm) {
+              it.package = freshBm;
+              touched = true;
+            }
+          } else if (
+            it.id === "lib-history" &&
+            it.package &&
+            it.package.meta &&
+            it.package.meta.author === "WidgetCraft" &&
+            it.package.meta.version === "2.1"
+          ) {
+            const freshHist = WC.defaults.getDefaultPackageById("lib-history");
+            if (freshHist) {
+              it.package = freshHist;
+              touched = true;
+            }
+          }
+        });
+        if (touched) saveCustomLibrary(clean);
+        global.localStorage.setItem(LIBRARY_LINK_TARGET_KEY, "1");
       }
 
       return clean;
@@ -1059,7 +1194,7 @@
     return {
       app: "WidgetCraft",
       format: "widgetcraft-profile-backup",
-      schemaVersion: 4,
+      schemaVersion: 5,
       exportedAt: new Date().toISOString(),
       profile: serializeProfileForStorage(normalized),
       widgetStorage: collectAllWidgetStorage(),
@@ -1097,6 +1232,11 @@
     MIN_ROWS,
     MAX_ROWS,
     VALID_PALETTES,
+    PRESET_PALETTE_HEX,
+    normalizeHexColor,
+    normalizeCustomPalette,
+    isGitHubPagesHost,
+    getDefaultOpenLinksInNewTab,
     generateId,
     clampGridConfig,
     getCurrentScreenInfo,

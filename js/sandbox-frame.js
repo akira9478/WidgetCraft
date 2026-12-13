@@ -9,6 +9,7 @@
   let reqSeq = 0;
   const pendingCalls = new Map();
   const historyListeners = new Set();
+  let hostOpenLinksInNewTab = false;
 
   // Sync initial color-scheme immediately from URL query to prevent any white iframe flash in Chromium
   try {
@@ -82,6 +83,8 @@
     }
 
     return {
+      prefersNewTab: () => Boolean(hostOpenLinksInNewTab),
+      openUrl: (url, opts) => callHost("openUrl", [url, opts || {}]),
       getHistory: (query, maxResults) => callHost("getHistory", [query || "", maxResults || 25]),
       clearLocalHistory: () => callHost("clearLocalHistory", []),
       readClipboard: () => callHost("readClipboard", []),
@@ -107,6 +110,9 @@
   function mountWidget(msg) {
     activeToken = msg.token;
     historyListeners.clear();
+    if (typeof msg.openLinksInNewTab === "boolean") {
+      hostOpenLinksInNewTab = msg.openLinksInNewTab;
+    }
     applyTokens(msg.tokens, msg.colorScheme);
 
     const pkg = msg.pkg || {};
@@ -163,6 +169,9 @@
     if (msg.type === "wc-mount") {
       mountWidget(msg);
     } else if (msg.type === "wc-tokens") {
+      if (typeof msg.openLinksInNewTab === "boolean") {
+        hostOpenLinksInNewTab = msg.openLinksInNewTab;
+      }
       applyTokens(msg.tokens, msg.colorScheme);
     } else if (msg.type === "wc-history-updated") {
       historyListeners.forEach((cb) => {
