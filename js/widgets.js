@@ -35,6 +35,18 @@
     return "https://example.com";
   }
 
+  function isBrowserInternalUrl(urlStr) {
+    return typeof urlStr === "string" && /^(chrome|edge):\/\//i.test(urlStr.trim());
+  }
+
+  function safeShortcutUrl(raw) {
+    if (!raw || typeof raw !== "string") return "https://example.com";
+    const trimmed = raw.trim();
+    if (/^(https?|chrome|edge):\/\//i.test(trimmed)) return trimmed;
+    if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(trimmed)) return "https://" + trimmed;
+    return "https://example.com";
+  }
+
   function extractDomain(urlStr) {
     try {
       return new URL(urlStr).hostname;
@@ -165,7 +177,8 @@
   // ---------- Native Primitive 2: Fixed URL Shortcut ----------
   function renderShortcutWidget(container, widget) {
     const cfg = widget.config || {};
-    const href = safeHttpUrl(cfg.url);
+    const href = safeShortcutUrl(cfg.url);
+    const isInternal = isBrowserInternalUrl(href);
     const label = cfg.label || extractDomain(href) || "捷徑";
     const fallbackIcon = (cfg.icon && cfg.icon.trim()) || label.slice(0, 2).toUpperCase();
 
@@ -176,9 +189,16 @@
     a.rel = "noopener noreferrer";
     a.title = `${label} (${href})`;
 
-    a.addEventListener("click", () => {
+    a.addEventListener("click", (e) => {
       if (WC.storage && WC.storage.recordLocalHistory) {
         WC.storage.recordLocalHistory(label, href);
+      }
+      // Chromium blocks plain <a href="chrome://..."> clicks; open via chrome.tabs.create instead
+      if (isInternal && global.chrome && global.chrome.tabs && typeof global.chrome.tabs.create === "function") {
+        e.preventDefault();
+        try {
+          global.chrome.tabs.create({ url: href });
+        } catch {}
       }
     });
 
@@ -186,7 +206,7 @@
     iconWrap.className = "shortcut-icon-wrap";
 
     const domain = extractDomain(href);
-    if (cfg.useFavicon !== false && domain) {
+    if (!isInternal && cfg.useFavicon !== false && domain) {
       const img = document.createElement("img");
       img.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
       img.alt = "";
@@ -243,6 +263,7 @@
   WC.widgets = {
     AI_PROVIDERS,
     safeHttpUrl,
+    safeShortcutUrl,
     renderWidgetContent,
     getWidgetDisplayTitle
   };

@@ -775,7 +775,7 @@
         </div>
         <div class="form-group">
           <label for="f-url">目標網址 (URL)</label>
-          <input type="url" id="f-url" value="${escapeAttr(cfg.url || "https://")}" placeholder="https://example.com" required />
+          <input type="text" id="f-url" value="${escapeAttr(cfg.url || "https://")}" placeholder="https://example.com 或 chrome://extensions" required />
         </div>
         <div class="form-group">
           <label for="f-icon">備用縮寫文字（2 字內，無圖示時顯示）</label>
@@ -843,7 +843,7 @@
     if (w.type === "shortcut") {
       w.config = {
         label: document.getElementById("f-label").value.trim() || "捷徑",
-        url: WC.widgets.safeHttpUrl(document.getElementById("f-url").value),
+        url: WC.widgets.safeShortcutUrl(document.getElementById("f-url").value),
         icon: document.getElementById("f-icon").value.trim() || "LK",
         useFavicon: document.getElementById("f-favicon").checked
       };

@@ -135,6 +135,166 @@ btn.addEventListener('click', () => {
   // Open-Source Custom Micro-Widget Library (History, Clock, Album, Calculator, Notes, Pomodoro)
   const DEFAULT_LIBRARY_ITEMS = [
     {
+      id: "lib-bookmarks",
+      code: "BM",
+      summary: "開放原始碼書籤查詢列表：透過 host.getBookmarks 即時搜尋與開啟 Chrome 瀏覽器書籤，替代大量固定捷徑。",
+      package: {
+        widgetType: "custom-script",
+        meta: {
+          name: "書籤查詢列表",
+          author: "WidgetCraft",
+          version: "1.0",
+          defaultSize: { w: 4, h: 4 }
+        },
+        html: `<div class="bm">
+  <div class="bar">
+    <input id="q" type="text" placeholder="查詢書籤標題或網址…" aria-label="查詢瀏覽器書籤" />
+    <span class="cnt" id="cnt">0</span>
+    <button type="button" id="reload" title="重新整理書籤">重整</button>
+  </div>
+  <div class="list" id="list" role="list"></div>
+</div>`,
+        css: `:host { display: block; width: 100%; height: 100%; font-family: var(--font-body, "Switzer", ui-sans-serif, system-ui, sans-serif); }
+* { box-sizing: border-box; }
+.bm { height: 100%; display: flex; flex-direction: column; color: var(--color-ink, #ecebe8); }
+.bar {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; border-bottom: 1px solid var(--color-rule-2, #262523);
+  background: var(--color-paper-3, #111110); flex-shrink: 0;
+}
+input {
+  flex: 1 1 auto; min-width: 0; min-height: 28px; padding: 0 8px;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper, #141312); color: var(--color-ink, #ecebe8);
+  font-size: 12px; outline: none;
+}
+input:focus { border-color: var(--color-focus, #eb8a44); }
+.cnt {
+  font-family: var(--font-outlier, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px; color: var(--color-muted, #9b9994);
+  white-space: nowrap; flex-shrink: 0;
+}
+button {
+  min-height: 28px; padding: 0 8px;
+  border: 1px solid var(--color-rule, #3a3936);
+  background: var(--color-paper-2, #1c1b19); color: var(--color-ink-2, #d4d2cc);
+  font-size: 11px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+}
+button:hover { border-color: var(--color-accent, #eb8a44); color: var(--color-ink, #ecebe8); }
+.list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+a.row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border-bottom: 1px solid var(--color-rule-2, #262523);
+  text-decoration: none; color: var(--color-ink-2, #d4d2cc); font-size: 12px;
+}
+a.row:hover { background: var(--color-paper-3, #111110); color: var(--color-ink, #ecebe8); }
+.ico {
+  width: 18px; height: 18px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--color-rule-2, #262523);
+  background: var(--color-paper, #141312);
+  font-family: var(--font-outlier, ui-monospace, monospace);
+  font-size: 9px; color: var(--color-accent-2, #84b6f4);
+}
+.ico img { width: 14px; height: 14px; display: block; }
+.meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink, #ecebe8); font-size: 12px; }
+.u {
+  font-family: var(--font-outlier, ui-monospace, monospace);
+  font-size: 10px; color: var(--color-muted, #9b9994);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.empty { padding: 14px 10px; font-size: 12px; color: var(--color-muted, #9b9994); line-height: 1.55; }`,
+        js: `const qEl = root.getElementById('q');
+const cntEl = root.getElementById('cnt');
+const reloadBtn = root.getElementById('reload');
+const listEl = root.getElementById('list');
+const maxItems = storage.get('maxItems', 60);
+let debounceTimer = null;
+
+function safeDomain(u) {
+  try { return new URL(u).hostname.replace(/^www\\./, ''); } catch { return ''; }
+}
+
+function render(items) {
+  const arr = Array.isArray(items) ? items : [];
+  const q = qEl.value.trim();
+  cntEl.textContent = arr.length + ' 筆';
+  listEl.innerHTML = '';
+
+  if (arr.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = q
+      ? '找不到符合「' + q + '」的書籤。'
+      : '尚未讀取到瀏覽器書籤。載入為 Chrome / Edge 擴充套件後會自動同步你的書籤，亦可直接輸入關鍵字查詢。';
+    listEl.appendChild(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  arr.forEach((it) => {
+    const url = it.url || '';
+    const domain = safeDomain(url);
+    const title = (it.title && it.title.trim()) || domain || url;
+
+    const a = document.createElement('a');
+    a.className = 'row';
+    a.setAttribute('role', 'listitem');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.title = title + '\\n' + url;
+
+    const ico = document.createElement('span');
+    ico.className = 'ico';
+    const fallback = (domain || title).replace(/[^a-zA-Z0-9\\u4e00-\\u9fff]/g, '').slice(0, 2).toUpperCase() || 'BM';
+    if (domain) {
+      const img = document.createElement('img');
+      img.src = 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(domain) + '&sz=32';
+      img.alt = '';
+      img.addEventListener('error', () => { ico.textContent = fallback; });
+      ico.appendChild(img);
+    } else {
+      ico.textContent = fallback;
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = title;
+
+    const u = document.createElement('span');
+    u.className = 'u';
+    u.textContent = domain || url;
+
+    meta.append(t, u);
+    a.append(ico, meta);
+    frag.appendChild(a);
+  });
+  listEl.appendChild(frag);
+}
+
+function refresh() {
+  if (!host || typeof host.getBookmarks !== 'function') {
+    render([]);
+    return;
+  }
+  host.getBookmarks(qEl.value.trim(), maxItems).then(render).catch(() => render([]));
+}
+
+qEl.addEventListener('input', () => {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(refresh, 120);
+});
+reloadBtn.addEventListener('click', refresh);
+refresh();`
+      }
+    },
+    {
       id: "lib-history",
       code: "HS",
       summary: "開放原始碼歷史紀錄列表：透過 host.getHistory 同步瀏覽器紀錄或本頁點擊紀錄，支援關鍵字篩選。",
@@ -1110,14 +1270,14 @@ addBtn.addEventListener('click', () => { n += 1; nEl.textContent = n; storage.se
 ${fence}`;
   }
 
-  function createShortcut(id, x, y, label, url, monoCode) {
+  function createShortcut(id, x, y, label, url, monoCode, w, h) {
     return {
       id,
       type: "shortcut",
       x,
       y,
-      w: 1,
-      h: 1,
+      w: w || 1,
+      h: h || 1,
       config: {
         label,
         url,
@@ -1128,6 +1288,7 @@ ${fence}`;
   }
 
   function createDefaultProfile() {
+    const bookmarksPkg = getDefaultPackageById("lib-bookmarks");
     const historyPkg = getDefaultPackageById("lib-history");
     const clockPkg = getDefaultPackageById("lib-clock");
     const albumPkg = getDefaultPackageById("lib-album");
@@ -1136,7 +1297,7 @@ ${fence}`;
     const pomoPkg = getDefaultPackageById("lib-pomodoro");
 
     // Built-in: ONLY search & shortcut
-    // Open-source custom-script: history, clock, album, calc, note, pomodoro
+    // Open-source custom-script: bookmarks, history, clock, album, calc, note, pomodoro
     return {
       schemaVersion: 4,
       settings: {
@@ -1150,13 +1311,13 @@ ${fence}`;
       },
       screenProfiles: {},
       widgets: [
-        // Row 1: Built-in Search (10x1) + Open-source Clock (3x2) + Open-source Calculator (3x5)
+        // Row 1: Built-in Search (9x1) + Open-source Clock (4x2) + Open-source Calculator (3x5)
         {
           id: "w-search-1",
           type: "search",
           x: 1,
           y: 1,
-          w: 10,
+          w: 9,
           h: 1,
           config: {
             mode: "google",
@@ -1168,9 +1329,9 @@ ${fence}`;
         {
           id: "w-custom-clock",
           type: "custom-script",
-          x: 11,
+          x: 10,
           y: 1,
-          w: 3,
+          w: 4,
           h: 2,
           package: clockPkg
         },
@@ -1206,58 +1367,44 @@ ${fence}`;
           package: historyPkg
         },
 
-        // Middle cols 7..10, rows 2..6: 20 pinned 1x1 Built-in Shortcuts
-        createShortcut("s-gh", 7, 2, "GitHub", "https://github.com", "GH"),
-        createShortcut("s-yt", 8, 2, "YouTube", "https://www.youtube.com", "YT"),
-        createShortcut("s-gm", 9, 2, "Gmail", "https://mail.google.com", "GM"),
-        createShortcut("s-dr", 10, 2, "Drive", "https://drive.google.com", "DR"),
+        // Middle-left cols 7..9, rows 2..5: 4 compact 3x1 horizontal Built-in Shortcuts
+        createShortcut("s-gh", 7, 2, "GitHub", "https://github.com", "GH", 3, 1),
+        createShortcut("s-gpt", 7, 3, "ChatGPT", "https://chatgpt.com", "AI", 3, 1),
+        createShortcut("s-yt", 7, 4, "YouTube", "https://www.youtube.com", "YT", 3, 1),
+        createShortcut("s-ext", 7, 5, "Chrome 擴充功能", "chrome://extensions", "EX", 3, 1),
 
-        createShortcut("s-gpt", 7, 3, "ChatGPT", "https://chatgpt.com", "AI"),
-        createShortcut("s-gem", 8, 3, "Gemini", "https://gemini.google.com", "GE"),
-        createShortcut("s-cld", 9, 3, "Claude", "https://claude.ai", "CL"),
-        createShortcut("s-ppx", 10, 3, "Perplexity", "https://www.perplexity.ai", "PX"),
+        // Middle-left bottom (cols 7..9, rows 6..8): Open-source Scratchpad Note (3x3)
+        {
+          id: "w-custom-note",
+          type: "custom-script",
+          x: 7,
+          y: 6,
+          w: 3,
+          h: 3,
+          package: notePkg
+        },
 
-        createShortcut("s-not", 7, 4, "Notion", "https://www.notion.so", "NT"),
-        createShortcut("s-fig", 8, 4, "Figma", "https://www.figma.com", "FG"),
-        createShortcut("s-mdn", 9, 4, "MDN", "https://developer.mozilla.org", "MD"),
-        createShortcut("s-x", 10, 4, "X", "https://x.com", "X"),
+        // Middle-right (cols 10..13, rows 3..6): Open-source Bookmarks Search List (4x4)
+        {
+          id: "w-custom-bookmarks",
+          type: "custom-script",
+          x: 10,
+          y: 3,
+          w: 4,
+          h: 4,
+          package: bookmarksPkg
+        },
 
-        createShortcut("s-red", 7, 5, "Reddit", "https://www.reddit.com", "RD"),
-        createShortcut("s-hn", 8, 5, "HackerNews", "https://news.ycombinator.com", "HN"),
-        createShortcut("s-cal", 9, 5, "Calendar", "https://calendar.google.com", "CA"),
-        createShortcut("s-map", 10, 5, "Maps", "https://maps.google.com", "MP"),
-
-        createShortcut("s-spt", 7, 6, "Spotify", "https://open.spotify.com", "SP"),
-        createShortcut("s-tr", 8, 6, "Translate", "https://translate.google.com", "TR"),
-        createShortcut("s-wiki", 9, 6, "Wikipedia", "https://zh.wikipedia.org", "WK"),
-        createShortcut("s-so", 10, 6, "Stack", "https://stackoverflow.com", "SO"),
-
-        // Bottom middle cols 7..10, rows 7..8: Open-source Pomodoro Timer (4x2)
+        // Middle-right bottom (cols 10..13, rows 7..8): Open-source Pomodoro Timer (4x2)
         {
           id: "w-custom-pomo",
           type: "custom-script",
-          x: 7,
+          x: 10,
           y: 7,
           w: 4,
           h: 2,
           package: pomoPkg
-        },
-
-        // Cols 11..13, rows 3..8: Open-source Scratchpad Note (3x6)
-        {
-          id: "w-custom-note",
-          type: "custom-script",
-          x: 11,
-          y: 3,
-          w: 3,
-          h: 6,
-          package: notePkg
-        },
-
-        // Right cols 14..16, row 6: 3 Built-in Shortcuts (rows 7..8 open for freeform placement)
-        createShortcut("s-npm", 14, 6, "npm", "https://www.npmjs.com", "NP"),
-        createShortcut("s-can", 15, 6, "CanIUse", "https://caniuse.com", "CI"),
-        createShortcut("s-dev", 16, 6, "DevDocs", "https://devdocs.io", "DD")
+        }
       ]
     };
   }

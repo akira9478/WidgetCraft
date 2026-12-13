@@ -11,7 +11,7 @@
   const SVG_SHARE =
     '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2.5v7.5M5 5.5L8 2.5l3 3M3 10.5v3h10v-3"/></svg>';
   const SVG_DELETE =
-    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3h4v1.5M5 4.5v8.5h6v-8.5"/></svg>';
+    '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
   const SVG_RESIZE =
     '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 6v7H6M13 10v3h-3"/></svg>';
 
@@ -65,18 +65,19 @@
       }
 
       const workspaceEl = getWorkspaceEl();
-      const pad = 32;
+      const padX = 32;
+      const padY = 44;
       const availW = Math.max(
         240,
         workspaceEl && workspaceEl.clientWidth > 0
-          ? workspaceEl.clientWidth - pad
-          : (global.innerWidth || 1440) - pad
+          ? workspaceEl.clientWidth - padX
+          : (global.innerWidth || 1440) - padX
       );
       const availH = Math.max(
         200,
         workspaceEl && workspaceEl.clientHeight > 0
-          ? workspaceEl.clientHeight - pad
-          : (global.innerHeight || 900) - 84
+          ? workspaceEl.clientHeight - padY
+          : (global.innerHeight || 900) - 96
       );
 
       const scaleMode = (prof.settings && prof.settings.scaleMode) === "contain" ? "contain" : "shrink";
@@ -217,7 +218,7 @@
 
     function beginPointerMove(e, card, widget) {
       if (!editMode || e.button !== 0) return;
-      if (e.target.closest("button")) return;
+      if (e.target.closest("button") || e.target.closest(".edit-float-bar")) return;
 
       e.preventDefault();
       setSelectedId(widget.id);
@@ -333,23 +334,27 @@
       overlay.setAttribute("role", "button");
       overlay.setAttribute("aria-label", `選取元件 ${title}（座標 X${widget.x} Y${widget.y}，尺寸 ${widget.w}×${widget.h}）`);
 
-      const head = document.createElement("div");
-      head.className = "edit-overlay-head";
+      // Floating top-right outside bar (title + coord + edit/share) — never blocks widget content
+      const floatBar = document.createElement("div");
+      floatBar.className = "edit-float-bar";
 
       const pill = document.createElement("span");
       pill.className = "edit-drag-pill";
       pill.textContent = title;
 
+      const coordChip = document.createElement("span");
+      coordChip.className = "edit-coord-chip";
+      coordChip.textContent = `X${widget.x} Y${widget.y} ${widget.w}×${widget.h}`;
+
       const btnGroup = document.createElement("div");
       btnGroup.className = "edit-btn-group";
 
-      // Spacious 32px Edit button
       const editBtn = document.createElement("button");
       editBtn.type = "button";
       editBtn.className = "edit-action-btn";
       editBtn.title = widget.type === "custom-script" ? "開啟微元件程式碼抽屜" : "開啟元件設定抽屜";
       editBtn.setAttribute("aria-label", `編輯 ${title}`);
-      editBtn.innerHTML = SVG_EDIT + (widget.w >= 3 ? "<span>編輯</span>" : "");
+      editBtn.innerHTML = SVG_EDIT;
       editBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (callbacks.onEditWidget) callbacks.onEditWidget(widget.id);
@@ -370,39 +375,31 @@
         btnGroup.appendChild(shareBtn);
       }
 
-      // Spacious 32px Delete button
+      floatBar.append(pill, coordChip, btnGroup);
+      overlay.appendChild(floatBar);
+
+      // Floating top-right corner delete button
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "edit-action-btn danger";
-      delBtn.title = "刪除此元件";
+      delBtn.className = "edit-corner-btn edit-corner-delete";
+      delBtn.title = `刪除 ${title}`;
       delBtn.setAttribute("aria-label", `刪除 ${title}`);
       delBtn.innerHTML = SVG_DELETE;
       delBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (callbacks.onDeleteWidget) callbacks.onDeleteWidget(widget.id);
       });
-      btnGroup.appendChild(delBtn);
+      overlay.appendChild(delBtn);
 
-      head.append(pill, btnGroup);
-      overlay.appendChild(head);
-
-      const foot = document.createElement("div");
-      foot.className = "edit-overlay-foot";
-
-      const coordChip = document.createElement("span");
-      coordChip.className = "edit-coord-chip";
-      coordChip.textContent = `X${widget.x} Y${widget.y} ${widget.w}×${widget.h}`;
-
+      // Floating bottom-right corner resize handle
       const resizeBtn = document.createElement("button");
       resizeBtn.type = "button";
-      resizeBtn.className = "resize-handle";
+      resizeBtn.className = "edit-corner-btn resize-handle";
       resizeBtn.title = "拖拉調整尺寸";
       resizeBtn.setAttribute("aria-label", `拖拉調整 ${title} 尺寸`);
       resizeBtn.innerHTML = SVG_RESIZE;
       resizeBtn.addEventListener("pointerdown", (e) => beginPointerResize(e, card, widget));
-
-      foot.append(coordChip, resizeBtn);
-      overlay.appendChild(foot);
+      overlay.appendChild(resizeBtn);
 
       overlay.addEventListener("pointerdown", (e) => beginPointerMove(e, card, widget));
       overlay.addEventListener("keydown", (e) => {
@@ -490,7 +487,11 @@
         const clampedY = Math.max(1, Math.min(currentRows - clampedH + 1, widget.y || 1));
 
         const card = document.createElement("article");
-        card.className = "widget-card" + (selectedId === widget.id ? " is-selected" : "");
+        const nearRight = clampedX + clampedW - 1 >= currentCols - 1 && clampedW <= 2;
+        card.className =
+          "widget-card" +
+          (selectedId === widget.id ? " is-selected" : "") +
+          (nearRight ? " is-near-right" : "");
         card.dataset.id = widget.id;
         card.dataset.type = widget.type;
         card.dataset.w = String(clampedW);
@@ -500,14 +501,14 @@
         card.style.setProperty("--w", String(clampedW));
         card.style.setProperty("--h", String(clampedH));
 
-        // Non-overlapping instrument header strip for custom micro-widgets (resolves Gate 73)
+        // Floating top-right outside title & quick actions (revealed on hover, zero space stolen from widget body)
         if (widget.type === "custom-script") {
           const title = WC.widgets.getWidgetDisplayTitle(widget);
-          const customHead = document.createElement("div");
-          customHead.className = "widget-custom-head";
+          const floatHead = document.createElement("div");
+          floatHead.className = "widget-float-head";
 
           const titleSpan = document.createElement("span");
-          titleSpan.className = "widget-custom-title";
+          titleSpan.className = "widget-float-title";
           titleSpan.textContent = title;
 
           const quickBar = document.createElement("div");
@@ -536,8 +537,8 @@
           });
 
           quickBar.append(qEdit, qShare);
-          customHead.append(titleSpan, quickBar);
-          card.appendChild(customHead);
+          floatHead.append(titleSpan, quickBar);
+          card.appendChild(floatHead);
         }
 
         const body = document.createElement("div");

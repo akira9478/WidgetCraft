@@ -268,7 +268,7 @@
 
   function hostGetBookmarks(query, maxResults) {
     const q = typeof query === "string" ? query.trim() : "";
-    const limit = Math.max(1, Math.min(100, parseInt(maxResults, 10) || 30));
+    const limit = Math.max(1, Math.min(200, parseInt(maxResults, 10) || 60));
 
     if (!hasChromeApi(["bookmarks"])) return Promise.resolve([]);
     return new Promise((resolve) => {

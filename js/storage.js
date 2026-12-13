@@ -203,9 +203,14 @@
       global.innerHeight >= info.availHeight * 0.72;
 
     if (isWindowNearFull && workspaceEl && workspaceEl.clientWidth > 0 && workspaceEl.clientHeight > 0) {
+      let extraBannerH = 0;
+      if (typeof document !== "undefined" && document.body && document.body.classList.contains("edit-mode")) {
+        const banner = document.getElementById("edit-banner");
+        if (banner && banner.offsetHeight > 0) extraBannerH = banner.offsetHeight;
+      }
       return {
         availW: Math.max(320, workspaceEl.clientWidth - pad),
-        availH: Math.max(320, workspaceEl.clientHeight - pad),
+        availH: Math.max(320, workspaceEl.clientHeight + extraBannerH - 44),
         source: "viewport"
       };
     }
@@ -249,6 +254,8 @@
         const fitW = Math.floor((est.availW - (cols - 1) * gap) / cols);
         const fitH = Math.floor((est.availH - (rows - 1) * gap) / rows);
         cellSize = clampInt(Math.min(cellSize, fitW, fitH), MIN_CELL_SIZE, MAX_CELL_SIZE, 44);
+        cols = Math.max(cols, clampInt(Math.floor((est.availW + gap) / (cellSize + gap)), MIN_COLS, MAX_COLS, cols));
+        rows = Math.max(rows, clampInt(Math.floor((est.availH + gap) / (cellSize + gap)), MIN_ROWS, MAX_ROWS, rows));
       }
     }
 
@@ -734,6 +741,7 @@
   }
 
   const LIBRARY_MIGRATED_KEY = "widgetcraft.library.v21";
+  const LIBRARY_BOOKMARKS_KEY = "widgetcraft.library.v22";
 
   // ---------- Dynamic Custom Micro-Widget Library (Add / Delete / Persist) ----------
   function loadCustomLibrary() {
@@ -789,6 +797,24 @@
         });
         if (touched) saveCustomLibrary(clean);
         global.localStorage.setItem(LIBRARY_MIGRATED_KEY, "1");
+      }
+
+      // One-time non-destructive upgrade: add built-in open-source Bookmarks Search widget
+      if (!global.localStorage.getItem(LIBRARY_BOOKMARKS_KEY)) {
+        const hasBookmarks = clean.some((it) => it.id === "lib-bookmarks");
+        if (!hasBookmarks) {
+          const bmPkg = WC.defaults.getDefaultPackageById("lib-bookmarks");
+          if (bmPkg) {
+            clean.unshift({
+              id: "lib-bookmarks",
+              code: "BM",
+              summary: "開放原始碼書籤查詢列表：透過 host.getBookmarks 即時搜尋與開啟 Chrome 瀏覽器書籤，替代大量固定捷徑。",
+              package: bmPkg
+            });
+            saveCustomLibrary(clean);
+          }
+        }
+        global.localStorage.setItem(LIBRARY_BOOKMARKS_KEY, "1");
       }
 
       return clean;
