@@ -1138,17 +1138,17 @@ ${fence}`;
     // Built-in: ONLY search & shortcut
     // Open-source custom-script: history, clock, album, calc, note, pomodoro
     return {
-      schemaVersion: 2,
+      schemaVersion: 4,
       settings: {
-        cols: 16,
-        rowsMode: "auto",
-        cellSize: "auto",
         gap: 8,
+        scaleMode: "shrink",
+        baseScreenKey: "",
         palette: "rim-night",
         bgImage: "",
         bgScrim: 45,
         surfaceAlpha: 100
       },
+      screenProfiles: {},
       widgets: [
         // Row 1: Built-in Search (10x1) + Open-source Clock (3x2) + Open-source Calculator (3x5)
         {

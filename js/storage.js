@@ -9,6 +9,15 @@
   const LIBRARY_KEY = "widgetcraft.library.v1";
   const LOCAL_HISTORY_KEY = "widgetcraft.history.v1";
   const WIDGET_STORE_PREFIX = "widgetcraft.wdata.";
+  const BASE_SCREEN_KEY = "widgetcraft.baseScreen.v1";
+  const DISMISSED_SCREENS_KEY = "widgetcraft.dismissedScreens.v1";
+
+  const MIN_CELL_SIZE = 30;
+  const MAX_CELL_SIZE = 140;
+  const MIN_COLS = 4;
+  const MAX_COLS = 64;
+  const MIN_ROWS = 4;
+  const MAX_ROWS = 48;
 
   const VALID_PALETTES = new Set([
     "rim-night",
@@ -149,15 +158,191 @@
 
   const MAX_PAGES = 12;
 
-  function normalizeWidgetList(rawWidgets, cols, rowsMode) {
+  function clampInt(val, min, max, fallback) {
+    const num = Math.round(Number(val));
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(min, Math.min(max, num));
+  }
+
+  function clampGridConfig(rawGrid, fallback) {
+    const fb = fallback || { cols: 24, rows: 12, cellSize: 56 };
+    const src = rawGrid && typeof rawGrid === "object" ? rawGrid : {};
+    return {
+      cols: clampInt(src.cols, MIN_COLS, MAX_COLS, fb.cols),
+      rows: clampInt(src.rows, MIN_ROWS, MAX_ROWS, fb.rows),
+      cellSize: clampInt(src.cellSize, MIN_CELL_SIZE, MAX_CELL_SIZE, fb.cellSize)
+    };
+  }
+
+  function getCurrentScreenInfo() {
+    const scr = global.screen || {};
+    const rawW = Number(scr.width) || Number(global.innerWidth) || 1920;
+    const rawH = Number(scr.height) || Number(global.innerHeight) || 1080;
+    const width = Math.max(320, Math.round(rawW));
+    const height = Math.max(320, Math.round(rawH));
+    const availWidth = Math.max(320, Math.round(Number(scr.availWidth) || width));
+    const availHeight = Math.max(320, Math.round(Number(scr.availHeight) || height));
+    const orientation = height > width ? "portrait" : "landscape";
+    return {
+      key: `${width}x${height}`,
+      width,
+      height,
+      availWidth,
+      availHeight,
+      orientation
+    };
+  }
+
+  function estimateScreenWorkspace(screenInfo, workspaceEl) {
+    const info = screenInfo || getCurrentScreenInfo();
+    const pad = 32;
+    const isWindowNearFull =
+      typeof global.innerWidth === "number" &&
+      global.innerWidth >= info.availWidth * 0.85 &&
+      typeof global.innerHeight === "number" &&
+      global.innerHeight >= info.availHeight * 0.72;
+
+    if (isWindowNearFull && workspaceEl && workspaceEl.clientWidth > 0 && workspaceEl.clientHeight > 0) {
+      return {
+        availW: Math.max(320, workspaceEl.clientWidth - pad),
+        availH: Math.max(320, workspaceEl.clientHeight - pad),
+        source: "viewport"
+      };
+    }
+
+    // Estimate full maximized Chrome workspace from screen.availWidth/availHeight
+    // (approx 116px browser chrome + 52px topbar + 32px workspace padding)
+    return {
+      availW: Math.max(320, info.availWidth - pad),
+      availH: Math.max(320, info.availHeight - 168),
+      source: "screen"
+    };
+  }
+
+  function recommendGridForScreen(opts) {
+    const options = opts || {};
+    const info = options.screenInfo || getCurrentScreenInfo();
+    const est =
+      Number.isFinite(Number(options.availW)) && Number.isFinite(Number(options.availH))
+        ? { availW: Math.max(320, Number(options.availW)), availH: Math.max(320, Number(options.availH)) }
+        : estimateScreenWorkspace(info, options.workspaceEl);
+
+    const gap = clampInt(options.gap, 4, 20, 8);
+    const minCols = clampInt(options.minCols, 0, MAX_COLS, 0);
+    const minRows = clampInt(options.minRows, 0, MAX_ROWS, 0);
+
+    let cellSize;
+    if (Number.isFinite(Number(options.preferredCellSize)) && Number(options.preferredCellSize) > 0) {
+      cellSize = clampInt(options.preferredCellSize, MIN_CELL_SIZE, MAX_CELL_SIZE, 56);
+    } else {
+      const shortSide = Math.min(est.availW, est.availH);
+      cellSize = clampInt(Math.round(shortSide / 14), 44, 64, 56);
+    }
+
+    let cols = clampInt(Math.floor((est.availW + gap) / (cellSize + gap)), MIN_COLS, MAX_COLS, 16);
+    let rows = clampInt(Math.floor((est.availH + gap) / (cellSize + gap)), MIN_ROWS, MAX_ROWS, 9);
+
+    if (minCols > cols || minRows > rows) {
+      cols = Math.max(cols, minCols);
+      rows = Math.max(rows, minRows);
+      if (!options.preferredCellSize) {
+        const fitW = Math.floor((est.availW - (cols - 1) * gap) / cols);
+        const fitH = Math.floor((est.availH - (rows - 1) * gap) / rows);
+        cellSize = clampInt(Math.min(cellSize, fitW, fitH), MIN_CELL_SIZE, MAX_CELL_SIZE, 44);
+      }
+    }
+
+    return { cols, rows, cellSize };
+  }
+
+  function getWidgetsBounds(widgets) {
+    let maxRight = 0;
+    let maxBottom = 0;
+    (Array.isArray(widgets) ? widgets : []).forEach((w) => {
+      if (!w) return;
+      const x = Math.max(1, parseInt(w.x, 10) || 1);
+      const y = Math.max(1, parseInt(w.y, 10) || 1);
+      const ww = Math.max(1, parseInt(w.w, 10) || 1);
+      const hh = Math.max(1, parseInt(w.h, 10) || 1);
+      maxRight = Math.max(maxRight, x + ww - 1);
+      maxBottom = Math.max(maxBottom, y + hh - 1);
+    });
+    return { maxRight, maxBottom };
+  }
+
+  function getPageMinBounds(page) {
+    const b = getWidgetsBounds(page && page.widgets);
+    return {
+      minCols: Math.max(MIN_COLS, b.maxRight),
+      minRows: Math.max(MIN_ROWS, b.maxBottom),
+      widgetMaxCol: b.maxRight,
+      widgetMaxRow: b.maxBottom
+    };
+  }
+
+  function deriveInitialPageGrid(rawPage, legacySettings, gap, isSchemaV4) {
+    const bounds = getWidgetsBounds(rawPage && rawPage.widgets);
+
+    if (rawPage && rawPage.grid && typeof rawPage.grid === "object") {
+      const g = clampGridConfig(rawPage.grid);
+      g.cols = Math.min(MAX_COLS, Math.max(g.cols, bounds.maxRight));
+      g.rows = Math.min(MAX_ROWS, Math.max(g.rows, bounds.maxBottom));
+      return g;
+    }
+
+    const est = estimateScreenWorkspace(getCurrentScreenInfo());
+    const legacyFixedCell =
+      legacySettings &&
+      legacySettings.cellSize !== "auto" &&
+      Number.isFinite(Number(legacySettings.cellSize)) &&
+      Number(legacySettings.cellSize) >= MIN_CELL_SIZE
+        ? clampInt(legacySettings.cellSize, MIN_CELL_SIZE, MAX_CELL_SIZE, 56)
+        : null;
+
+    if (legacyFixedCell) {
+      return recommendGridForScreen({
+        availW: est.availW,
+        availH: est.availH,
+        gap,
+        preferredCellSize: legacyFixedCell,
+        minCols: Math.max(8, bounds.maxRight),
+        minRows: Math.max(6, bounds.maxBottom)
+      });
+    }
+
+    if (!isSchemaV4 && legacySettings && Number.isFinite(Number(legacySettings.cols))) {
+      const cols = clampInt(Math.max(Number(legacySettings.cols), bounds.maxRight), MIN_COLS, MAX_COLS, 16);
+      const targetRows =
+        Number.isFinite(Number(legacySettings.rowsMode)) && Number(legacySettings.rowsMode) >= MIN_ROWS
+          ? Math.max(Number(legacySettings.rowsMode), bounds.maxBottom)
+          : Math.max(8, bounds.maxBottom);
+      const maxCellW = Math.floor((est.availW - (cols - 1) * gap) / cols);
+      const maxCellH = Math.floor((est.availH - (targetRows - 1) * gap) / targetRows);
+      const cellSize = clampInt(Math.min(maxCellW, maxCellH), MIN_CELL_SIZE, MAX_CELL_SIZE, 44);
+      const fitRows = Math.floor((est.availH + gap) / (cellSize + gap));
+      const rows = clampInt(Math.max(targetRows, fitRows, bounds.maxBottom), MIN_ROWS, MAX_ROWS, 9);
+      return { cols, rows, cellSize };
+    }
+
+    return recommendGridForScreen({
+      availW: est.availW,
+      availH: est.availH,
+      gap,
+      minCols: bounds.maxRight,
+      minRows: bounds.maxBottom
+    });
+  }
+
+  function normalizeWidgetList(rawWidgets, cols, rows) {
     const placed = [];
-    const maxRows = typeof rowsMode === "number" ? rowsMode : 12;
+    const maxCols = clampInt(cols, MIN_COLS, MAX_COLS, 16);
+    const maxRows = clampInt(rows, MIN_ROWS, MAX_ROWS, 12);
 
     (Array.isArray(rawWidgets) ? rawWidgets : []).forEach((w) => {
       let copy = JSON.parse(JSON.stringify(w));
       copy.id = copy.id || generateId("w");
-      copy.w = Math.max(1, Math.min(cols, parseInt(copy.w, 10) || 1));
-      copy.h = Math.max(1, Math.min(12, parseInt(copy.h, 10) || 1));
+      copy.w = Math.max(1, Math.min(maxCols, parseInt(copy.w, 10) || 1));
+      copy.h = Math.max(1, Math.min(maxRows, parseInt(copy.h, 10) || 1));
 
       copy = migrateLegacyWidgetToOpenSource(copy);
 
@@ -168,15 +353,15 @@
         Number(copy.y) >= 1;
 
       if (hasCoords) {
-        copy.x = Math.min(Math.max(1, parseInt(copy.x, 10)), cols - copy.w + 1);
-        copy.y = Math.max(1, parseInt(copy.y, 10));
-        if (!isPlacementValid(placed, copy, cols, null)) {
-          const slot = findFreeSlot(placed, copy.w, copy.h, cols, maxRows);
+        copy.x = Math.min(Math.max(1, parseInt(copy.x, 10)), maxCols - copy.w + 1);
+        copy.y = Math.min(Math.max(1, parseInt(copy.y, 10)), maxRows - copy.h + 1);
+        if (!isPlacementValid(placed, copy, maxCols, maxRows)) {
+          const slot = findFreeSlot(placed, copy.w, copy.h, maxCols, maxRows);
           copy.x = slot.x;
           copy.y = slot.y;
         }
       } else {
-        const slot = findFreeSlot(placed, copy.w, copy.h, cols, maxRows);
+        const slot = findFreeSlot(placed, copy.w, copy.h, maxCols, maxRows);
         copy.x = slot.x;
         copy.y = slot.y;
       }
@@ -193,22 +378,11 @@
 
   function normalizeProfile(raw) {
     const settings = (raw && raw.settings) || {};
-    const cols = [12, 16, 20].includes(Number(settings.cols)) ? Number(settings.cols) : 16;
-    const rowsMode =
-      settings.rowsMode === "auto"
-        ? "auto"
-        : Number.isFinite(Number(settings.rowsMode)) && Number(settings.rowsMode) >= 6
-          ? Math.min(16, Math.max(6, parseInt(settings.rowsMode, 10)))
-          : "auto";
-    const cellSize =
-      settings.cellSize === "auto"
-        ? "auto"
-        : [56, 64, 72, 84, 96].includes(Number(settings.cellSize))
-          ? Number(settings.cellSize)
-          : "auto";
+    const isSchemaV4 = Number(raw && raw.schemaVersion) >= 4;
     const gap = Number.isFinite(Number(settings.gap))
       ? Math.max(4, Math.min(20, Number(settings.gap)))
       : 8;
+    const scaleMode = settings.scaleMode === "contain" ? "contain" : "shrink";
 
     let palette = typeof settings.palette === "string" ? settings.palette : "";
     if (!VALID_PALETTES.has(palette)) {
@@ -230,56 +404,106 @@
         let pid = typeof p.id === "string" && p.id.trim() ? p.id.trim() : generateId("page");
         while (usedIds.has(pid)) pid = generateId("page");
         usedIds.add(pid);
+        const pageGrid = deriveInitialPageGrid(p, settings, gap, isSchemaV4);
+        const normalizedWidgets = normalizeWidgetList(p.widgets, pageGrid.cols, pageGrid.rows);
+        const afterBounds = getWidgetsBounds(normalizedWidgets);
+        pageGrid.cols = Math.min(MAX_COLS, Math.max(pageGrid.cols, afterBounds.maxRight));
+        pageGrid.rows = Math.min(MAX_ROWS, Math.max(pageGrid.rows, afterBounds.maxBottom));
         pages.push({
           id: pid,
           name: sanitizePageName(p.name, idx === 0 ? "主桌面" : `分頁 ${idx + 1}`),
-          widgets: normalizeWidgetList(p.widgets, cols, rowsMode)
+          grid: pageGrid,
+          widgets: normalizedWidgets
         });
       });
     } else {
+      const mainRaw = { widgets: raw && raw.widgets };
+      const pageGrid = deriveInitialPageGrid(mainRaw, settings, gap, isSchemaV4);
+      const normalizedWidgets = normalizeWidgetList(mainRaw.widgets, pageGrid.cols, pageGrid.rows);
+      const afterBounds = getWidgetsBounds(normalizedWidgets);
+      pageGrid.cols = Math.min(MAX_COLS, Math.max(pageGrid.cols, afterBounds.maxRight));
+      pageGrid.rows = Math.min(MAX_ROWS, Math.max(pageGrid.rows, afterBounds.maxBottom));
       pages = [
         {
           id: "page-main",
           name: "主桌面",
-          widgets: normalizeWidgetList(raw && raw.widgets, cols, rowsMode)
+          grid: pageGrid,
+          widgets: normalizedWidgets
         }
       ];
+    }
+
+    const pageIdSet = new Set(pages.map((p) => p.id));
+    const screenProfiles = {};
+    if (raw && raw.screenProfiles && typeof raw.screenProfiles === "object" && !Array.isArray(raw.screenProfiles)) {
+      Object.keys(raw.screenProfiles).forEach((sKey) => {
+        const cleanKey = String(sKey || "").trim();
+        const entry = raw.screenProfiles[sKey];
+        if (!cleanKey || !entry || typeof entry !== "object") return;
+        if (typeof entry.defaultPageId === "string" && pageIdSet.has(entry.defaultPageId)) {
+          screenProfiles[cleanKey] = { defaultPageId: entry.defaultPageId };
+        }
+      });
     }
 
     const reqActiveId = raw && typeof raw.activePageId === "string" ? raw.activePageId : "";
     const activePage = pages.find((p) => p.id === reqActiveId) || pages[0];
 
     return {
-      schemaVersion: 3,
+      schemaVersion: 4,
       settings: {
-        cols,
-        rowsMode,
-        cellSize,
         gap,
+        scaleMode,
         palette,
         bgImage,
         bgScrim,
         surfaceAlpha
       },
+      screenProfiles,
       activePageId: activePage.id,
       pages,
       widgets: activePage.widgets
     };
   }
 
+  function getPageGrid(profile, page) {
+    const target = page || getActivePage(profile);
+    if (!target) {
+      return recommendGridForScreen({ gap: (profile && profile.settings && profile.settings.gap) || 8 });
+    }
+    if (!target.grid || typeof target.grid !== "object") {
+      target.grid = recommendGridForScreen({ gap: (profile && profile.settings && profile.settings.gap) || 8 });
+    } else {
+      target.grid = clampGridConfig(target.grid);
+    }
+    return target.grid;
+  }
+
+  function setPageGrid(profile, pageId, nextGrid) {
+    const page = (profile && Array.isArray(profile.pages) ? profile.pages.find((p) => p.id === pageId) : null) || getActivePage(profile);
+    if (!page) return null;
+    page.grid = clampGridConfig(nextGrid, page.grid);
+    return page.grid;
+  }
+
   function getActivePage(profile) {
     if (!profile || typeof profile !== "object") return null;
     if (!Array.isArray(profile.pages) || profile.pages.length === 0) {
+      const gap = (profile.settings && profile.settings.gap) || 8;
       profile.pages = [
         {
           id: "page-main",
           name: "主桌面",
+          grid: recommendGridForScreen({ gap }),
           widgets: Array.isArray(profile.widgets) ? profile.widgets : []
         }
       ];
       profile.activePageId = "page-main";
     }
     const page = profile.pages.find((p) => p.id === profile.activePageId) || profile.pages[0];
+    if (!page.grid || typeof page.grid !== "object") {
+      page.grid = recommendGridForScreen({ gap: (profile.settings && profile.settings.gap) || 8 });
+    }
     profile.activePageId = page.id;
     profile.widgets = page.widgets;
     return page;
@@ -294,13 +518,19 @@
     return target;
   }
 
-  function addPage(profile, name) {
-    getActivePage(profile);
+  function addPage(profile, name, customGrid) {
+    const current = getActivePage(profile);
     if (profile.pages.length >= MAX_PAGES) return null;
     const nextNum = profile.pages.length + 1;
+    const baseGrid = customGrid
+      ? clampGridConfig(customGrid)
+      : current && current.grid
+        ? clampGridConfig(current.grid)
+        : recommendGridForScreen({ gap: (profile.settings && profile.settings.gap) || 8 });
     const page = {
       id: generateId("page"),
       name: sanitizePageName(name, `分頁 ${nextNum}`),
+      grid: baseGrid,
       widgets: []
     };
     profile.pages.push(page);
@@ -329,13 +559,21 @@
       if (w && w.id) removeWidgetStorage(w.id);
     });
 
+    if (profile.screenProfiles && typeof profile.screenProfiles === "object") {
+      Object.keys(profile.screenProfiles).forEach((sKey) => {
+        if (profile.screenProfiles[sKey] && profile.screenProfiles[sKey].defaultPageId === removed.id) {
+          delete profile.screenProfiles[sKey];
+        }
+      });
+    }
+
     const nextPage = profile.pages[Math.min(idx, profile.pages.length - 1)];
     profile.activePageId = nextPage.id;
     profile.widgets = nextPage.widgets;
     return { ok: true, removed, activePage: nextPage };
   }
 
-  function moveWidgetToPage(profile, widgetId, targetPageId, cols, rows) {
+  function moveWidgetToPage(profile, widgetId, targetPageId) {
     const fromPage = getActivePage(profile);
     if (!fromPage || fromPage.id === targetPageId) return { ok: false, error: "元件已在該分頁中。" };
     const toPage = profile.pages.find((p) => p.id === targetPageId);
@@ -345,14 +583,96 @@
     if (idx < 0) return { ok: false, error: "找不到指定元件。" };
 
     const [widget] = fromPage.widgets.splice(idx, 1);
-    const safeCols = cols || (profile.settings && profile.settings.cols) || 16;
-    const safeRows = rows || 10;
-    const slot = findFreeSlot(toPage.widgets, widget.w || 1, widget.h || 1, safeCols, safeRows);
+    const targetGrid = getPageGrid(profile, toPage);
+    const safeCols = targetGrid.cols;
+    const safeRows = targetGrid.rows;
+    widget.w = Math.max(1, Math.min(safeCols, widget.w || 1));
+    widget.h = Math.max(1, Math.min(safeRows, widget.h || 1));
+    const slot = findFreeSlot(toPage.widgets, widget.w, widget.h, safeCols, safeRows);
     widget.x = slot.x;
     widget.y = slot.y;
+    if (widget.y + widget.h - 1 > toPage.grid.rows) {
+      toPage.grid.rows = Math.min(MAX_ROWS, widget.y + widget.h - 1);
+    }
     toPage.widgets.push(widget);
     profile.widgets = fromPage.widgets;
     return { ok: true, widget, targetPage: toPage };
+  }
+
+  function getScreenDefaultPageId(profile, screenKey) {
+    if (!profile || !profile.screenProfiles || !screenKey) return null;
+    const entry = profile.screenProfiles[screenKey];
+    if (!entry || typeof entry.defaultPageId !== "string") return null;
+    const exists = Array.isArray(profile.pages) && profile.pages.some((p) => p.id === entry.defaultPageId);
+    return exists ? entry.defaultPageId : null;
+  }
+
+  function bindScreenToPage(profile, screenKey, pageId) {
+    if (!profile || !screenKey || !pageId) return false;
+    const exists = Array.isArray(profile.pages) && profile.pages.some((p) => p.id === pageId);
+    if (!exists) return false;
+    if (!profile.screenProfiles || typeof profile.screenProfiles !== "object") {
+      profile.screenProfiles = {};
+    }
+    profile.screenProfiles[screenKey] = { defaultPageId: pageId };
+    return true;
+  }
+
+  function unbindScreen(profile, screenKey) {
+    if (!profile || !profile.screenProfiles || !screenKey) return false;
+    if (Object.prototype.hasOwnProperty.call(profile.screenProfiles, screenKey)) {
+      delete profile.screenProfiles[screenKey];
+      return true;
+    }
+    return false;
+  }
+
+  function getKnownBaseScreenKey() {
+    try {
+      return global.localStorage.getItem(BASE_SCREEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function setKnownBaseScreenKey(key) {
+    try {
+      if (key) global.localStorage.setItem(BASE_SCREEN_KEY, String(key));
+    } catch {}
+  }
+
+  function loadDismissedScreens() {
+    try {
+      const raw = global.localStorage.getItem(DISMISSED_SCREENS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function isScreenPromptDismissed(screenKey) {
+    if (!screenKey) return false;
+    return loadDismissedScreens().includes(screenKey);
+  }
+
+  function dismissScreenPrompt(screenKey) {
+    if (!screenKey) return;
+    const list = loadDismissedScreens();
+    if (!list.includes(screenKey)) {
+      list.push(screenKey);
+      try {
+        global.localStorage.setItem(DISMISSED_SCREENS_KEY, JSON.stringify(list.slice(-30)));
+      } catch {}
+    }
+  }
+
+  function clearDismissedScreenPrompt(screenKey) {
+    if (!screenKey) return;
+    const list = loadDismissedScreens().filter((k) => k !== screenKey);
+    try {
+      global.localStorage.setItem(DISMISSED_SCREENS_KEY, JSON.stringify(list));
+    } catch {}
   }
 
   function serializeProfileForStorage(profile) {
@@ -361,8 +681,9 @@
       activePage.widgets = profile.widgets;
     }
     return {
-      schemaVersion: 3,
+      schemaVersion: 4,
       settings: profile.settings,
+      screenProfiles: profile.screenProfiles && typeof profile.screenProfiles === "object" ? profile.screenProfiles : {},
       activePageId: activePage ? activePage.id : "page-main",
       pages: profile.pages
     };
@@ -712,7 +1033,7 @@
     return {
       app: "WidgetCraft",
       format: "widgetcraft-profile-backup",
-      schemaVersion: 3,
+      schemaVersion: 4,
       exportedAt: new Date().toISOString(),
       profile: serializeProfileForStorage(normalized),
       widgetStorage: collectAllWidgetStorage(),
@@ -743,8 +1064,29 @@
 
   WC.storage = {
     MAX_PAGES,
+    MIN_CELL_SIZE,
+    MAX_CELL_SIZE,
+    MIN_COLS,
+    MAX_COLS,
+    MIN_ROWS,
+    MAX_ROWS,
     VALID_PALETTES,
     generateId,
+    clampGridConfig,
+    getCurrentScreenInfo,
+    estimateScreenWorkspace,
+    recommendGridForScreen,
+    getPageGrid,
+    getPageMinBounds,
+    setPageGrid,
+    getScreenDefaultPageId,
+    bindScreenToPage,
+    unbindScreen,
+    getKnownBaseScreenKey,
+    setKnownBaseScreenKey,
+    isScreenPromptDismissed,
+    dismissScreenPrompt,
+    clearDismissedScreenPrompt,
     rectsOverlap,
     isPlacementValid,
     findFreeSlot,

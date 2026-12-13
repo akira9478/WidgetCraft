@@ -13,8 +13,10 @@
   let editorWidgetId = null;
   let sharingWidgetId = null;
   let lastFocusedBeforeDrawer = null;
+  let lastScreenKey = "";
+  let promptedScreenKey = "";
 
-  // ---------- Toast Utility (Supports Optional Action Button for User-Confirmed Permissions) ----------
+  // ---------- Toast Utility (Supports Single or Multiple Action Buttons) ----------
   function showToast(message, type, action) {
     const container = document.getElementById("toast-container");
     const el = document.createElement("div");
@@ -24,18 +26,29 @@
     textSpan.textContent = message;
     el.appendChild(textSpan);
 
+    const actions = Array.isArray(action)
+      ? action.filter((a) => a && typeof a.onClick === "function")
+      : action && typeof action.onClick === "function"
+        ? [action]
+        : [];
+
     let ttl = 2800;
-    if (action && typeof action.onClick === "function") {
-      ttl = 9000;
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "toast-action-btn";
-      btn.textContent = action.label || "確認";
-      btn.addEventListener("click", () => {
-        el.remove();
-        action.onClick();
+    if (actions.length > 0) {
+      ttl = actions.length > 1 ? 14000 : 9000;
+      const group = document.createElement("div");
+      group.className = "toast-actions";
+      actions.forEach((act) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "toast-action-btn" + (act.variant === "secondary" ? " secondary" : "");
+        btn.textContent = act.label || "確認";
+        btn.addEventListener("click", () => {
+          el.remove();
+          act.onClick();
+        });
+        group.appendChild(btn);
       });
-      el.appendChild(btn);
+      el.appendChild(group);
     }
 
     container.appendChild(el);
@@ -178,8 +191,7 @@
 
   function handleMoveSelectedWidgetToPage(targetPageId) {
     if (!selectedWidgetId || !targetPageId) return;
-    const dims = gridEngine.getDimensions();
-    const res = WC.storage.moveWidgetToPage(profile, selectedWidgetId, targetPageId, dims.cols, dims.rows);
+    const res = WC.storage.moveWidgetToPage(profile, selectedWidgetId, targetPageId);
     if (!res.ok) {
       showToast(res.error, "error");
       return;
@@ -194,22 +206,25 @@
     const activePage = WC.storage.getActivePage(profile);
     if (!activePage) return;
     const sample = WC.defaults.createDefaultProfile();
-    const dims = gridEngine.getDimensions();
-    const cols = dims.cols || (profile.settings && profile.settings.cols) || 16;
-    const rows = dims.rows || 10;
+    const pageGrid = WC.storage.getPageGrid(profile, activePage);
+    const cols = pageGrid.cols;
+    const rows = pageGrid.rows;
     const cloned = [];
 
     (sample.widgets || []).forEach((w) => {
       const copy = JSON.parse(JSON.stringify(w));
       copy.id = WC.storage.generateId("w");
       copy.w = Math.max(1, Math.min(cols, copy.w || 1));
-      copy.h = Math.max(1, Math.min(12, copy.h || 1));
+      copy.h = Math.max(1, Math.min(rows, copy.h || 1));
       copy.x = Math.min(Math.max(1, copy.x || 1), cols - copy.w + 1);
-      copy.y = Math.max(1, copy.y || 1);
-      if (!WC.storage.isPlacementValid(cloned, copy, cols, null)) {
+      copy.y = Math.min(Math.max(1, copy.y || 1), rows - copy.h + 1);
+      if (!WC.storage.isPlacementValid(cloned, copy, cols, rows)) {
         const slot = WC.storage.findFreeSlot(cloned, copy.w, copy.h, cols, rows);
         copy.x = slot.x;
         copy.y = slot.y;
+        if (copy.y + copy.h - 1 > pageGrid.rows) {
+          pageGrid.rows = Math.min(WC.storage.MAX_ROWS, copy.y + copy.h - 1);
+        }
       }
       cloned.push(copy);
     });
@@ -220,6 +235,105 @@
     gridEngine.setSelectedId(null);
     persistAndRender();
     showToast(`已於「${activePage.name}」填入示範元件（保留所有樣式與其他分頁）`, "success");
+  }
+
+  // ---------- On-Demand Multi-Monitor Detection & Per-Screen Default Page ----------
+  function formatScreenLabel(info) {
+    const ori = info.orientation === "portrait" ? "直式" : "橫式";
+    return `${info.width} × ${info.height}（${ori}）`;
+  }
+
+  function createDedicatedPageForCurrentScreen(autoBindBaseScreen) {
+    const info = WC.storage.getCurrentScreenInfo();
+    const workspaceEl = document.getElementById("main");
+    const rec = WC.storage.recommendGridForScreen({
+      screenInfo: info,
+      workspaceEl,
+      gap: (profile.settings && profile.settings.gap) || 8
+    });
+
+    const prevPageId = profile.activePageId;
+    const baseName = info.orientation === "portrait" ? "直式螢幕" : `螢幕 ${info.width}×${info.height}`;
+    const existingNames = new Set(profile.pages.map((p) => p.name));
+    let finalName = baseName;
+    if (existingNames.has(finalName)) {
+      finalName = `${info.width}×${info.height}`;
+    }
+
+    const created = WC.storage.addPage(profile, finalName, rec);
+    if (!created) {
+      showToast(`最多可建立 ${WC.storage.MAX_PAGES} 個網格分頁，請先刪除不需要的分頁`, "error");
+      return null;
+    }
+
+    WC.storage.bindScreenToPage(profile, info.key, created.id);
+    WC.storage.clearDismissedScreenPrompt(info.key);
+
+    if (autoBindBaseScreen) {
+      const baseKey = WC.storage.getKnownBaseScreenKey();
+      if (baseKey && baseKey !== info.key && !WC.storage.getScreenDefaultPageId(profile, baseKey) && prevPageId) {
+        WC.storage.bindScreenToPage(profile, baseKey, prevPageId);
+      }
+    }
+
+    selectedWidgetId = null;
+    gridEngine.setSelectedId(null);
+    persistAndRender();
+    syncAppearanceDrawerFields();
+    showToast(
+      `已建立「${created.name}」（${created.grid.cols}×${created.grid.rows}，${created.grid.cellSize}px）並設為此螢幕預設頁`,
+      "success"
+    );
+    return created;
+  }
+
+  function evaluateCurrentScreen(isInitialBoot) {
+    if (!profile) return;
+    const info = WC.storage.getCurrentScreenInfo();
+    if (!isInitialBoot && info.key === lastScreenKey) return;
+    lastScreenKey = info.key;
+
+    const boundPageId = WC.storage.getScreenDefaultPageId(profile, info.key);
+    if (boundPageId) {
+      if (boundPageId !== profile.activePageId) {
+        // Switch active page in memory for this monitor without overwriting another monitor's saved state
+        WC.storage.setActivePage(profile, boundPageId);
+        selectedWidgetId = null;
+        if (!isInitialBoot && gridEngine) {
+          gridEngine.setSelectedId(null);
+          renderPageTabs();
+          gridEngine.render(profile);
+          syncSelectedToolbar();
+        }
+      }
+      return;
+    }
+
+    // Do NOT pre-populate screenProfiles by default; only record first seen screen locally for diff detection
+    const baseKey = WC.storage.getKnownBaseScreenKey();
+    if (!baseKey) {
+      WC.storage.setKnownBaseScreenKey(info.key);
+      return;
+    }
+
+    const isDifferentScreen = info.key !== baseKey;
+    if (isDifferentScreen && !WC.storage.isScreenPromptDismissed(info.key) && promptedScreenKey !== info.key) {
+      promptedScreenKey = info.key;
+      showToast(`偵測到不同尺寸螢幕 ${formatScreenLabel(info)}，要為此螢幕建立專屬分頁嗎？`, "info", [
+        {
+          label: "建立專屬分頁",
+          onClick: () => createDedicatedPageForCurrentScreen(true)
+        },
+        {
+          label: "略過",
+          variant: "secondary",
+          onClick: () => {
+            WC.storage.dismissScreenPrompt(info.key);
+            showToast("已略過此螢幕提示，之後隨時可在「網格與備份」中手動綁定", "info");
+          }
+        }
+      ]);
+    }
   }
 
   // ---------- Core State Operations ----------
@@ -307,6 +421,7 @@
     btn.classList.toggle("active-edit", next);
     label.textContent = next ? "完成排版" : "編輯排版";
     banner.classList.toggle("hidden", !next);
+    gridEngine.updateStageScale(profile);
     syncSelectedToolbar();
   }
 
@@ -993,6 +1108,83 @@
     }
   }
 
+  function renderScreenBindingsUI() {
+    const info = WC.storage.getCurrentScreenInfo();
+    const activePage = WC.storage.getActivePage(profile);
+    const currentLabel = document.getElementById("screen-current-label");
+    const currentStatus = document.getElementById("screen-current-status");
+    const listEl = document.getElementById("screen-binding-list");
+    if (!currentLabel || !currentStatus || !listEl) return;
+
+    currentLabel.textContent = `目前螢幕：${formatScreenLabel(info)}`;
+    const boundId = WC.storage.getScreenDefaultPageId(profile, info.key);
+    const boundPage = boundId ? profile.pages.find((p) => p.id === boundId) : null;
+    currentStatus.textContent = boundPage
+      ? `預設開啟「${boundPage.name}」`
+      : "未綁定（共用最後開啟的分頁）";
+
+    const bindBtn = document.getElementById("btn-bind-current-screen");
+    if (bindBtn && activePage) {
+      bindBtn.textContent = `將「${activePage.name}」設為此螢幕預設頁`;
+    }
+
+    listEl.innerHTML = "";
+    const keys = Object.keys(profile.screenProfiles || {});
+    if (keys.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "panel-desc";
+      empty.textContent = "目前未設定任何螢幕對應，所有螢幕共用最後開啟的分頁。";
+      listEl.appendChild(empty);
+      return;
+    }
+
+    keys.forEach((sKey) => {
+      const entry = profile.screenProfiles[sKey];
+      if (!entry) return;
+      const row = document.createElement("div");
+      row.className = "screen-binding-item";
+
+      const keySpan = document.createElement("span");
+      keySpan.className = "screen-key-tag";
+      keySpan.textContent = sKey === info.key ? `${sKey} · 目前` : sKey;
+
+      const controls = document.createElement("div");
+      controls.className = "screen-binding-controls";
+
+      const select = document.createElement("select");
+      select.className = "screen-binding-select";
+      select.setAttribute("aria-label", `螢幕 ${sKey} 的預設分頁`);
+      profile.pages.forEach((p) => {
+        const opt = document.createElement("option");
+        opt.value = p.id;
+        opt.textContent = p.name;
+        if (p.id === entry.defaultPageId) opt.selected = true;
+        select.appendChild(opt);
+      });
+      select.addEventListener("change", () => {
+        WC.storage.bindScreenToPage(profile, sKey, select.value);
+        WC.storage.saveProfile(profile);
+        renderScreenBindingsUI();
+        showToast(`已更新螢幕 ${sKey} 的預設分頁`, "success");
+      });
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "btn btn-danger-ghost btn-xs";
+      removeBtn.textContent = "移除";
+      removeBtn.addEventListener("click", () => {
+        WC.storage.unbindScreen(profile, sKey);
+        WC.storage.saveProfile(profile);
+        renderScreenBindingsUI();
+        showToast(`已移除螢幕 ${sKey} 的分頁綁定`, "info");
+      });
+
+      controls.append(select, removeBtn);
+      row.append(keySpan, controls);
+      listEl.appendChild(row);
+    });
+  }
+
   function syncAppearanceDrawerFields() {
     const s = profile.settings;
     document.querySelectorAll("[data-palette-pick]").forEach((btn) => {
@@ -1010,18 +1202,62 @@
     alphaEl.value = String(s.surfaceAlpha ?? 100);
     document.getElementById("surface-alpha-val").textContent = `${alphaEl.value}%`;
 
-    const cellSizeSelect = document.getElementById("setting-cell-size");
-    const colsSelect = document.getElementById("setting-cols");
-    const rowsSelect = document.getElementById("setting-cell");
+    const activePage = WC.storage.getActivePage(profile);
+    const pageGrid = WC.storage.getPageGrid(profile, activePage);
+    const bounds = WC.storage.getPageMinBounds(activePage);
+    const info = WC.storage.getCurrentScreenInfo();
+    const workspaceEl = document.getElementById("main");
+    const rec = WC.storage.recommendGridForScreen({
+      screenInfo: info,
+      workspaceEl,
+      gap: s.gap || 8,
+      minCols: bounds.widgetMaxCol,
+      minRows: bounds.widgetMaxRow
+    });
 
-    cellSizeSelect.value = String(s.cellSize || "auto");
-    colsSelect.value = String(s.cols || 16);
-    colsSelect.disabled = cellSizeSelect.value !== "auto";
-    rowsSelect.value = String(s.rowsMode || "auto");
+    const pageBadge = document.getElementById("grid-active-page-badge");
+    if (pageBadge && activePage) pageBadge.textContent = activePage.name;
+
+    const cellRange = document.getElementById("setting-cell-size-range");
+    const cellInput = document.getElementById("setting-cell-size-input");
+    const colsInput = document.getElementById("setting-cols-input");
+    const rowsInput = document.getElementById("setting-rows-input");
+    const scaleSelect = document.getElementById("setting-scale-mode");
+
+    if (cellRange) cellRange.value = String(pageGrid.cellSize);
+    if (cellInput) cellInput.value = String(pageGrid.cellSize);
+    if (colsInput) {
+      colsInput.min = String(bounds.minCols);
+      colsInput.max = String(WC.storage.MAX_COLS);
+      colsInput.value = String(pageGrid.cols);
+    }
+    if (rowsInput) {
+      rowsInput.min = String(bounds.minRows);
+      rowsInput.max = String(WC.storage.MAX_ROWS);
+      rowsInput.value = String(pageGrid.rows);
+    }
+    if (scaleSelect) {
+      scaleSelect.value = s.scaleMode === "contain" ? "contain" : "shrink";
+    }
 
     const dims = gridEngine.getDimensions();
-    document.getElementById("viewport-ratio-readout").textContent =
-      `視窗 ${global.innerWidth} × ${global.innerHeight}，已自動填滿為 ${dims.cols} × ${dims.rows} 正方格（每格 ${dims.cellSize} × ${dims.cellSize}px）。`;
+    const scalePct = Math.round((dims.scale || 1) * 100);
+    const readout = document.getElementById("viewport-ratio-readout");
+    if (readout) {
+      readout.textContent =
+        `螢幕 ${formatScreenLabel(info)}｜視窗 ${global.innerWidth}×${global.innerHeight}｜固定畫布 ${dims.cols}×${dims.rows}（${dims.cellSize}px，目前顯示縮放 ${scalePct}%）`;
+    }
+
+    const boundsHint = document.getElementById("grid-bounds-hint");
+    if (boundsHint) {
+      const widgetNote =
+        bounds.widgetMaxCol > 0
+          ? `｜此頁現有元件至少需 ${bounds.minCols} 欄 × ${bounds.minRows} 列`
+          : "";
+      boundsHint.textContent = `此螢幕推薦值：${rec.cols} × ${rec.rows}（每格 ${rec.cellSize}px）${widgetNote}`;
+    }
+
+    renderScreenBindingsUI();
   }
 
   function openProfileModal(defaultTab) {
@@ -1090,7 +1326,7 @@
         const total = allWidgets.length;
         const customCount = allWidgets.filter((w) => w.type === "custom-script").length;
         const confirmed = global.confirm(
-          `驗證通過！此備份包含 ${pageCount} 個分頁、共 ${total} 個元件（含 ${customCount} 個自訂微元件）與 ${check.profile.settings.cols} 欄網格設定。\n\n確定要覆蓋目前本地設定並立即還原桌面嗎？`
+          `驗證通過！此備份包含 ${pageCount} 個分頁、共 ${total} 個元件（含 ${customCount} 個自訂微元件）。\n\n確定要覆蓋目前本地設定並立即還原桌面嗎？`
         );
         if (!confirmed) {
           fb.className = "validation-box ok";
@@ -1106,6 +1342,8 @@
         if (check.customLibrary) {
           WC.storage.saveCustomLibrary(check.customLibrary);
         }
+        lastScreenKey = "";
+        evaluateCurrentScreen(true);
         renderPageTabs();
         gridEngine.render(profile);
         syncSelectedToolbar();
@@ -1403,30 +1641,155 @@
       }
     });
 
-    // Grid Settings (Square Cell Size + Cols + Rows Mode — Live Reactive)
-    function applyGridControlsFromDrawer() {
-      const rawCellSize = document.getElementById("setting-cell-size").value;
-      const cellSize = rawCellSize === "auto" ? "auto" : parseInt(rawCellSize, 10) || "auto";
-      const colsVal = parseInt(document.getElementById("setting-cols").value, 10);
-      const cols = [12, 16, 20].includes(colsVal) ? colsVal : 16;
-      const rawRows = document.getElementById("setting-cell").value;
-      const rowsMode = rawRows === "auto" ? "auto" : parseInt(rawRows, 10) || "auto";
+    // Per-Page Fixed Grid Settings (Free cellSize >= 30px, Free cols & rows, Visual Scale Mode)
+    const cellRangeEl = document.getElementById("setting-cell-size-range");
+    const cellInputEl = document.getElementById("setting-cell-size-input");
+    const colsInputEl = document.getElementById("setting-cols-input");
+    const rowsInputEl = document.getElementById("setting-rows-input");
+    const scaleModeEl = document.getElementById("setting-scale-mode");
 
-      profile.settings.cellSize = cellSize;
-      profile.settings.cols = cols;
-      profile.settings.rowsMode = rowsMode;
+    function applyGridControlsFromDrawer(silentToast) {
+      const activePage = WC.storage.getActivePage(profile);
+      if (!activePage) return;
+      const bounds = WC.storage.getPageMinBounds(activePage);
 
-      if (cellSize === "auto") {
-        gridEngine.fitWidgetsIntoCols(profile, cols);
+      const rawCell = parseInt(cellInputEl.value, 10);
+      const rawCols = parseInt(colsInputEl.value, 10);
+      const rawRows = parseInt(rowsInputEl.value, 10);
+
+      const cellSize = Math.max(
+        WC.storage.MIN_CELL_SIZE,
+        Math.min(WC.storage.MAX_CELL_SIZE, Number.isFinite(rawCell) ? rawCell : activePage.grid.cellSize)
+      );
+      let cols = Math.max(
+        WC.storage.MIN_COLS,
+        Math.min(WC.storage.MAX_COLS, Number.isFinite(rawCols) ? rawCols : activePage.grid.cols)
+      );
+      let rows = Math.max(
+        WC.storage.MIN_ROWS,
+        Math.min(WC.storage.MAX_ROWS, Number.isFinite(rawRows) ? rawRows : activePage.grid.rows)
+      );
+
+      let clampedByWidgets = false;
+      if (cols < bounds.minCols) {
+        cols = bounds.minCols;
+        clampedByWidgets = true;
       }
-      persistAndRender();
+      if (rows < bounds.minRows) {
+        rows = bounds.minRows;
+        clampedByWidgets = true;
+      }
+
+      WC.storage.setPageGrid(profile, activePage.id, { cols, rows, cellSize });
+      if (scaleModeEl) {
+        profile.settings.scaleMode = scaleModeEl.value === "contain" ? "contain" : "shrink";
+      }
+
+      WC.storage.saveProfile(profile);
+      gridEngine.applyAppearanceAndGrid(profile);
+      syncSelectedToolbar();
       syncAppearanceDrawerFields();
+
+      if (clampedByWidgets) {
+        showToast(
+          `此頁現有元件至少佔用 ${bounds.minCols} × ${bounds.minRows}，已保留可容納所有元件的最小格數`,
+          "info"
+        );
+      } else if (!silentToast) {
+        showToast(`已套用「${activePage.name}」網格：${cols} × ${rows}（${cellSize}px）`, "success");
+      }
     }
 
-    document.getElementById("setting-cell-size").addEventListener("change", applyGridControlsFromDrawer);
-    document.getElementById("setting-cols").addEventListener("change", applyGridControlsFromDrawer);
-    document.getElementById("setting-cell").addEventListener("change", applyGridControlsFromDrawer);
-    document.getElementById("btn-save-grid-settings").addEventListener("click", applyGridControlsFromDrawer);
+    if (cellRangeEl && cellInputEl) {
+      cellRangeEl.addEventListener("input", () => {
+        cellInputEl.value = cellRangeEl.value;
+        applyGridControlsFromDrawer(true);
+      });
+      cellInputEl.addEventListener("change", () => {
+        const clamped = Math.max(
+          WC.storage.MIN_CELL_SIZE,
+          Math.min(WC.storage.MAX_CELL_SIZE, parseInt(cellInputEl.value, 10) || WC.storage.MIN_CELL_SIZE)
+        );
+        cellInputEl.value = String(clamped);
+        cellRangeEl.value = String(clamped);
+        applyGridControlsFromDrawer(true);
+      });
+    }
+
+    if (colsInputEl) {
+      colsInputEl.addEventListener("change", () => applyGridControlsFromDrawer(true));
+    }
+    if (rowsInputEl) {
+      rowsInputEl.addEventListener("change", () => applyGridControlsFromDrawer(true));
+    }
+    if (scaleModeEl) {
+      scaleModeEl.addEventListener("change", () => {
+        profile.settings.scaleMode = scaleModeEl.value === "contain" ? "contain" : "shrink";
+        WC.storage.saveProfile(profile);
+        gridEngine.updateStageScale(profile);
+        syncAppearanceDrawerFields();
+      });
+    }
+
+    document.getElementById("btn-save-grid-settings").addEventListener("click", () => applyGridControlsFromDrawer(false));
+
+    document.getElementById("btn-fill-grid-by-cell").addEventListener("click", () => {
+      const activePage = WC.storage.getActivePage(profile);
+      if (!activePage) return;
+      const bounds = WC.storage.getPageMinBounds(activePage);
+      const chosenCell = Math.max(
+        WC.storage.MIN_CELL_SIZE,
+        Math.min(WC.storage.MAX_CELL_SIZE, parseInt(cellInputEl.value, 10) || activePage.grid.cellSize)
+      );
+      const rec = WC.storage.recommendGridForScreen({
+        screenInfo: WC.storage.getCurrentScreenInfo(),
+        workspaceEl: document.getElementById("main"),
+        gap: profile.settings.gap || 8,
+        preferredCellSize: chosenCell,
+        minCols: bounds.widgetMaxCol,
+        minRows: bounds.widgetMaxRow
+      });
+      WC.storage.setPageGrid(profile, activePage.id, rec);
+      WC.storage.saveProfile(profile);
+      gridEngine.applyAppearanceAndGrid(profile);
+      syncSelectedToolbar();
+      syncAppearanceDrawerFields();
+      showToast(`已依 ${rec.cellSize}px 填滿此螢幕：${rec.cols} × ${rec.rows}`, "success");
+    });
+
+    document.getElementById("btn-apply-recommended-grid").addEventListener("click", () => {
+      const activePage = WC.storage.getActivePage(profile);
+      if (!activePage) return;
+      const bounds = WC.storage.getPageMinBounds(activePage);
+      const rec = WC.storage.recommendGridForScreen({
+        screenInfo: WC.storage.getCurrentScreenInfo(),
+        workspaceEl: document.getElementById("main"),
+        gap: profile.settings.gap || 8,
+        minCols: bounds.widgetMaxCol,
+        minRows: bounds.widgetMaxRow
+      });
+      WC.storage.setPageGrid(profile, activePage.id, rec);
+      WC.storage.saveProfile(profile);
+      gridEngine.applyAppearanceAndGrid(profile);
+      syncSelectedToolbar();
+      syncAppearanceDrawerFields();
+      showToast(`已套用推薦格網：${rec.cols} × ${rec.rows}（${rec.cellSize}px）`, "success");
+    });
+
+    document.getElementById("btn-bind-current-screen").addEventListener("click", () => {
+      const activePage = WC.storage.getActivePage(profile);
+      if (!activePage) return;
+      const info = WC.storage.getCurrentScreenInfo();
+      WC.storage.bindScreenToPage(profile, info.key, activePage.id);
+      WC.storage.clearDismissedScreenPrompt(info.key);
+      WC.storage.saveProfile(profile);
+      renderScreenBindingsUI();
+      showToast(`已將「${activePage.name}」設為螢幕 ${info.key} 的預設分頁`, "success");
+    });
+
+    document.getElementById("btn-create-screen-page").addEventListener("click", () => {
+      createDedicatedPageForCurrentScreen(true);
+    });
 
     document.getElementById("btn-toggle-perm-downloads").addEventListener("click", async () => {
       const btn = document.getElementById("btn-toggle-perm-downloads");
@@ -1508,10 +1871,18 @@
       if (!global.confirm("確定要清除所有分頁、元件、微元件資料與外觀樣式，並重設為初始預設版面嗎？")) return;
       profile = WC.storage.resetProfile();
       selectedWidgetId = null;
+      lastScreenKey = "";
+      evaluateCurrentScreen(true);
       renderPageTabs();
       gridEngine.render(profile);
       syncSelectedToolbar();
       closeModal("modal-profile");
+    });
+
+    // Detect physical monitor switch on focus / tab return (never triggered by window resize on same monitor)
+    global.addEventListener("focus", () => evaluateCurrentScreen(false));
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) evaluateCurrentScreen(false);
     });
 
     // Keyboard shortcuts (Escape to close drawer / exit edit mode, E to toggle edit mode)
@@ -1551,6 +1922,7 @@
       gridEl: document.getElementById("desktop-grid"),
       guidesEl: document.getElementById("grid-guides"),
       stageEl: document.getElementById("grid-stage"),
+      stageBoxEl: document.getElementById("grid-stage-box"),
       badgeEl: document.getElementById("grid-meta-badge"),
       wallpaperEl: document.getElementById("wallpaper-layer"),
       callbacks: {
@@ -1567,11 +1939,19 @@
         },
         onFillCurrentPageDefault: handleFillCurrentPageWithDefaults,
         onDeleteCurrentPage: handleDeleteActivePage,
+        onViewportResize: () => {
+          evaluateCurrentScreen(false);
+          const profileModal = document.getElementById("modal-profile");
+          if (profileModal && !profileModal.classList.contains("hidden")) {
+            syncAppearanceDrawerFields();
+          }
+        },
         onSilentSave: () => WC.storage.saveProfile(profile)
       }
     });
 
     bindEvents();
+    evaluateCurrentScreen(true);
     renderPageTabs();
     gridEngine.render(profile);
   }

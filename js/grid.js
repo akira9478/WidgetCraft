@@ -19,6 +19,7 @@
     const gridEl = options.gridEl;
     const guidesEl = options.guidesEl;
     const stageEl = options.stageEl;
+    const stageBoxEl = options.stageBoxEl || null;
     const badgeEl = options.badgeEl;
     const wallpaperEl = options.wallpaperEl;
     const callbacks = options.callbacks || {};
@@ -27,112 +28,87 @@
     let selectedId = null;
     let currentCols = 16;
     let currentRows = 9;
-    let currentCellSize = 72;
+    let currentCellSize = 56;
     let currentGap = 8;
+    let currentCanvasW = 1016;
+    let currentCanvasH = 568;
+    let currentScale = 1;
     let latestProfile = null;
     let activeGhost = null;
 
-    function computeSquareMetrics(profile) {
-      const settings = profile.settings || {};
-      const gap = settings.gap || 8;
-      const workspaceEl = stageEl ? stageEl.parentElement : null;
+    function getWorkspaceEl() {
+      if (stageBoxEl && stageBoxEl.parentElement) return stageBoxEl.parentElement;
+      return stageEl ? stageEl.parentElement : null;
+    }
 
-      // Measure actual workspace inner space (excluding 16px padding on each side)
+    function updateBadge() {
+      if (!badgeEl) return;
+      const pct = Math.round(currentScale * 100);
+      badgeEl.textContent =
+        pct !== 100
+          ? `${currentCols} × ${currentRows} 網格 (${currentCellSize}px · ${pct}%)`
+          : `${currentCols} × ${currentRows} 網格 (${currentCellSize}px)`;
+    }
+
+    // Pure visual scaling only: NEVER mutates cols/rows/cellSize or widget coordinates
+    function updateStageScale(profileArg) {
+      const prof = profileArg || latestProfile;
+      if (!stageEl || !prof) return currentScale;
+      if (document.body && document.body.classList.contains("webshare-mode")) {
+        currentScale = 1;
+        stageEl.style.transform = "";
+        if (stageBoxEl) {
+          stageBoxEl.style.width = "";
+          stageBoxEl.style.height = "";
+        }
+        return currentScale;
+      }
+
+      const workspaceEl = getWorkspaceEl();
       const pad = 32;
       const availW = Math.max(
-        640,
-        workspaceEl && workspaceEl.clientWidth > 0 ? workspaceEl.clientWidth - pad : (global.innerWidth || 1440) - pad
+        240,
+        workspaceEl && workspaceEl.clientWidth > 0
+          ? workspaceEl.clientWidth - pad
+          : (global.innerWidth || 1440) - pad
       );
       const availH = Math.max(
-        420,
-        workspaceEl && workspaceEl.clientHeight > 0 ? workspaceEl.clientHeight - pad : (global.innerHeight || 900) - 84
+        200,
+        workspaceEl && workspaceEl.clientHeight > 0
+          ? workspaceEl.clientHeight - pad
+          : (global.innerHeight || 900) - 84
       );
 
-      let maxRight = 0;
-      let maxBottom = 0;
-      (profile.widgets || []).forEach((w) => {
-        maxRight = Math.max(maxRight, (w.x || 1) + (w.w || 1) - 1);
-        maxBottom = Math.max(maxBottom, (w.y || 1) + (w.h || 1) - 1);
-      });
+      const scaleMode = (prof.settings && prof.settings.scaleMode) === "contain" ? "contain" : "shrink";
+      const fitScale = Math.min(availW / Math.max(1, currentCanvasW), availH / Math.max(1, currentCanvasH));
+      let nextScale = scaleMode === "contain" ? Math.max(0.25, Math.min(2.5, fitScale)) : Math.max(0.25, Math.min(1, fitScale));
+      if (Math.abs(nextScale - 1) < 0.005) nextScale = 1;
+      currentScale = nextScale;
 
-      const fixedCell = [56, 64, 72, 84, 96].includes(Number(settings.cellSize))
-        ? Number(settings.cellSize)
-        : null;
+      stageEl.style.setProperty("--stage-scale", String(currentScale));
+      stageEl.style.transform = currentScale === 1 ? "" : `scale(${currentScale})`;
 
-      let cols;
-      let cellSize;
-
-      if (fixedCell) {
-        // Strict fixed pixel square: never fluctuates, never displaces existing widgets
-        cellSize = fixedCell;
-        const fitCols = Math.max(8, Math.floor((availW + gap) / (cellSize + gap)));
-        cols = Math.max(fitCols, maxRight);
-      } else {
-        // Auto-fit by chosen column count: keep 1:1 squares and fit full default viewport height without clipping
-        cols = [12, 16, 20].includes(Number(settings.cols)) ? Number(settings.cols) : 16;
-        const maxCellW = Math.floor((availW - (cols - 1) * gap) / cols);
-        if (cols >= 16) {
-          const targetRows =
-            typeof settings.rowsMode === "number" && settings.rowsMode >= 6
-              ? Math.max(settings.rowsMode, maxBottom)
-              : Math.max(8, maxBottom);
-          const maxCellH = Math.floor((availH - (targetRows - 1) * gap) / targetRows);
-          cellSize = Math.max(44, Math.min(maxCellW, maxCellH));
-        } else {
-          cellSize = Math.max(44, maxCellW);
-        }
+      if (stageBoxEl) {
+        stageBoxEl.style.width = Math.round(currentCanvasW * currentScale) + "px";
+        stageBoxEl.style.height = Math.round(currentCanvasH * currentScale) + "px";
       }
 
-      const fitRows = Math.max(4, Math.floor((availH + gap) / (cellSize + gap)));
-      const minRows =
-        typeof settings.rowsMode === "number" && settings.rowsMode >= 6
-          ? Math.max(settings.rowsMode, fitRows)
-          : fitRows;
-
-      const rows = Math.max(minRows, maxBottom);
-      return { cols, rows, cellSize, gap, isFixed: Boolean(fixedCell) };
+      updateBadge();
+      return currentScale;
     }
 
-    function fitWidgetsIntoCols(profile, cols) {
-      let changed = false;
-      const placed = [];
-      (profile.widgets || []).forEach((w) => {
-        const origW = w.w;
-        const origX = w.x;
-        const origY = w.y;
-
-        if (w.w > cols) w.w = cols;
-        if (w.x + w.w - 1 > cols) {
-          w.x = Math.max(1, cols - w.w + 1);
-        }
-        if (!WC.storage.isPlacementValid(placed, w, cols, null)) {
-          const slot = WC.storage.findFreeSlot(placed, w.w, w.h, cols, Math.max(12, currentRows));
-          w.x = slot.x;
-          w.y = slot.y;
-        }
-        if (w.w !== origW || w.x !== origX || w.y !== origY) {
-          changed = true;
-        }
-        placed.push(w);
-      });
-      return changed;
-    }
-
-    function applyAppearanceAndGrid(profile, allowReflow) {
+    function applyAppearanceAndGrid(profile) {
       const settings = profile.settings || {};
+      const activePage = WC.storage.getActivePage(profile);
+      const pageGrid = WC.storage.getPageGrid(profile, activePage);
       const root = document.documentElement;
-      let metrics = computeSquareMetrics(profile);
 
-      // Only reflow widgets when the user explicitly chose a narrower auto column count
-      if (allowReflow && !metrics.isFixed && fitWidgetsIntoCols(profile, metrics.cols)) {
-        metrics = computeSquareMetrics(profile);
-        if (callbacks.onSilentSave) callbacks.onSilentSave();
-      }
-
-      currentCols = metrics.cols;
-      currentRows = metrics.rows;
-      currentCellSize = metrics.cellSize;
-      currentGap = metrics.gap;
+      currentCols = pageGrid.cols;
+      currentRows = pageGrid.rows;
+      currentCellSize = pageGrid.cellSize;
+      currentGap = settings.gap || 8;
+      currentCanvasW = currentCols * currentCellSize + Math.max(0, currentCols - 1) * currentGap;
+      currentCanvasH = currentRows * currentCellSize + Math.max(0, currentRows - 1) * currentGap;
 
       root.setAttribute("data-palette", settings.palette || "rim-night");
       root.style.setProperty("--grid-cols", String(currentCols));
@@ -153,15 +129,12 @@
         }
       }
 
-      if (badgeEl) {
-        badgeEl.textContent = `${currentCols} × ${currentRows} 正方網格 (${currentCellSize}×${currentCellSize}px)`;
-      }
-
       if (WC.sandbox && typeof WC.sandbox.syncThemeTokens === "function") {
         WC.sandbox.syncThemeTokens();
       }
 
       renderGuides();
+      updateStageScale(profile);
     }
 
     function renderGuides() {
@@ -179,7 +152,15 @@
     }
 
     function getDimensions() {
-      return { cols: currentCols, rows: currentRows, cellSize: currentCellSize, gap: currentGap };
+      return {
+        cols: currentCols,
+        rows: currentRows,
+        cellSize: currentCellSize,
+        gap: currentGap,
+        scale: currentScale,
+        canvasWidth: currentCanvasW,
+        canvasHeight: currentCanvasH
+      };
     }
 
     function setEditMode(flag) {
@@ -242,9 +223,8 @@
       setSelectedId(widget.id);
       if (callbacks.onSelectWidget) callbacks.onSelectWidget(widget.id);
 
-      const rect = gridEl.getBoundingClientRect();
-      const stepX = (rect.width + currentGap) / currentCols;
-      const stepY = (rect.height + currentGap) / currentRows;
+      const stepX = Math.max(1, (currentCellSize + currentGap) * currentScale);
+      const stepY = Math.max(1, (currentCellSize + currentGap) * currentScale);
       const startClientX = e.clientX;
       const startClientY = e.clientY;
 
@@ -303,9 +283,8 @@
       setSelectedId(widget.id);
       if (callbacks.onSelectWidget) callbacks.onSelectWidget(widget.id);
 
-      const rect = gridEl.getBoundingClientRect();
-      const stepX = (rect.width + currentGap) / currentCols;
-      const stepY = (rect.height + currentGap) / currentRows;
+      const stepX = Math.max(1, (currentCellSize + currentGap) * currentScale);
+      const stepY = Math.max(1, (currentCellSize + currentGap) * currentScale);
       const startClientX = e.clientX;
       const startClientY = e.clientY;
 
@@ -579,17 +558,24 @@
       });
     }
 
-    // Keep fixed-pixel grids completely still on resize; only scale CSS --cell-size in auto mode
-    let resizeTimer = null;
+    // On window resize: ONLY update pure visual scale (never recalculate grid cols/rows or push widgets)
+    let resizeRaf = 0;
     if (typeof global.addEventListener === "function") {
       global.addEventListener("resize", () => {
         if (!latestProfile) return;
-        const fixedCell = [56, 64, 72, 84, 96].includes(Number(latestProfile.settings && latestProfile.settings.cellSize));
-        if (fixedCell) return;
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-          applyAppearanceAndGrid(latestProfile, false);
-        }, 160);
+        if (resizeRaf && typeof global.cancelAnimationFrame === "function") {
+          global.cancelAnimationFrame(resizeRaf);
+        }
+        const run = () => {
+          resizeRaf = 0;
+          updateStageScale(latestProfile);
+          if (callbacks.onViewportResize) callbacks.onViewportResize();
+        };
+        if (typeof global.requestAnimationFrame === "function") {
+          resizeRaf = global.requestAnimationFrame(run);
+        } else {
+          run();
+        }
       });
     }
 
@@ -600,7 +586,7 @@
       setSelectedId,
       getDimensions,
       applyAppearanceAndGrid,
-      fitWidgetsIntoCols
+      updateStageScale
     };
   }
 

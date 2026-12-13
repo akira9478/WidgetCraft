@@ -138,9 +138,11 @@
 
   <!-- Full-Viewport Freeform Desktop Grid Canvas -->
   <main class="workspace" id="main">
-    <div class="grid-stage" id="grid-stage">
-      <div class="grid-guides" id="grid-guides" aria-hidden="true"></div>
-      <div class="desktop-grid" id="desktop-grid" role="region" aria-label="桌面自由座標網格"></div>
+    <div class="grid-stage-box" id="grid-stage-box">
+      <div class="grid-stage" id="grid-stage">
+        <div class="grid-guides" id="grid-guides" aria-hidden="true"></div>
+        <div class="desktop-grid" id="desktop-grid" role="region" aria-label="桌面自由座標網格"></div>
+      </div>
     </div>
   </main>
 
@@ -263,11 +265,11 @@
           <div class="form-row-2">
             <div class="form-group">
               <label for="ai-prompt-w">建議寬度格數 (W)</label>
-              <input type="number" id="ai-prompt-w" min="1" max="16" value="3" />
+              <input type="number" id="ai-prompt-w" min="1" max="64" value="3" />
             </div>
             <div class="form-group">
               <label for="ai-prompt-h">建議高度格數 (H)</label>
-              <input type="number" id="ai-prompt-h" min="1" max="12" value="4" />
+              <input type="number" id="ai-prompt-h" min="1" max="48" value="4" />
             </div>
           </div>
           <div class="form-group">
@@ -299,19 +301,19 @@
         <div class="form-row-4 size-fieldset">
           <div class="form-group">
             <label for="cfg-x">欄座標 (X)</label>
-            <input type="number" id="cfg-x" min="1" max="20" required />
+            <input type="number" id="cfg-x" min="1" max="64" required />
           </div>
           <div class="form-group">
             <label for="cfg-y">列座標 (Y)</label>
-            <input type="number" id="cfg-y" min="1" max="12" required />
+            <input type="number" id="cfg-y" min="1" max="48" required />
           </div>
           <div class="form-group">
             <label for="cfg-w">寬度 (W)</label>
-            <input type="number" id="cfg-w" min="1" max="20" required />
+            <input type="number" id="cfg-w" min="1" max="64" required />
           </div>
           <div class="form-group">
             <label for="cfg-h">高度 (H)</label>
-            <input type="number" id="cfg-h" min="1" max="12" required />
+            <input type="number" id="cfg-h" min="1" max="48" required />
           </div>
         </div>
       </form>
@@ -356,11 +358,11 @@
             </div>
             <div class="form-group">
               <label for="ed-w">寬 (W)</label>
-              <input type="number" id="ed-w" min="1" max="20" value="3" />
+              <input type="number" id="ed-w" min="1" max="64" value="3" />
             </div>
             <div class="form-group">
               <label for="ed-h">高 (H)</label>
-              <input type="number" id="ed-h" min="1" max="12" value="4" />
+              <input type="number" id="ed-h" min="1" max="48" value="4" />
             </div>
           </div>
 
@@ -523,43 +525,72 @@
           </section>
         </div>
 
-        <!-- Profile Tab 2: Viewport Aspect Ratio, Square Cell Size & Grid Density -->
+        <!-- Profile Tab 2: Per-Page Fixed Square Grid, Scale Behavior & On-Demand Multi-Monitor Routing -->
         <div class="tab-panel" id="ptab-grid">
           <section class="settings-section">
-            <h3>正方形單位網格與畫面比例</h3>
-            <p class="panel-desc" id="viewport-ratio-readout">偵測中</p>
-            <div class="form-group">
-              <label for="setting-cell-size">單一正方格尺寸（寬 = 高）</label>
-              <select id="setting-cell-size">
-                <option value="auto">依欄數自動放大填滿畫面（推薦）</option>
-                <option value="56">固定 56px × 56px</option>
-                <option value="64">固定 64px × 64px</option>
-                <option value="72">固定 72px × 72px</option>
-                <option value="84">固定 84px × 84px</option>
-                <option value="96">固定 96px × 96px</option>
-              </select>
+            <div class="grid-control-head">
+              <h3>目前分頁網格尺寸</h3>
+              <span class="badge" id="grid-active-page-badge">主桌面</span>
             </div>
+            <p class="panel-desc" id="viewport-ratio-readout">偵測中</p>
+
+            <div class="form-group">
+              <label for="setting-cell-size-input">單一正方格尺寸（寬 = 高，最小 30px）</label>
+              <div class="cell-size-row">
+                <input type="range" id="setting-cell-size-range" min="30" max="140" step="1" value="56" aria-label="調整單一正方格像素尺寸" />
+                <div class="cell-size-num">
+                  <input type="number" id="setting-cell-size-input" min="30" max="140" step="1" value="56" />
+                  <span>px</span>
+                </div>
+              </div>
+            </div>
+
             <div class="form-row-2">
               <div class="form-group">
-                <label for="setting-cols">指定欄數（自動放大模式用）</label>
-                <select id="setting-cols">
-                  <option value="12">12 欄（超大格）</option>
-                  <option value="16">16 欄（標準桌面推薦）</option>
-                  <option value="20">20 欄（高密度寬螢幕）</option>
-                </select>
+                <label for="setting-cols-input">網格欄數 (W，4–64)</label>
+                <input type="number" id="setting-cols-input" min="4" max="64" step="1" value="24" />
               </div>
               <div class="form-group">
-                <label for="setting-cell">網格列數 (H)</label>
-                <select id="setting-cell">
-                  <option value="auto">依視窗高度自動填滿（推薦）</option>
-                  <option value="8">至少 8 列</option>
-                  <option value="9">至少 9 列</option>
-                  <option value="10">至少 10 列</option>
-                  <option value="12">至少 12 列</option>
-                </select>
+                <label for="setting-rows-input">網格列數 (H，4–48)</label>
+                <input type="number" id="setting-rows-input" min="4" max="48" step="1" value="12" />
               </div>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-save-grid-settings">套用網格設定</button>
+
+            <p class="panel-desc grid-bounds-hint" id="grid-bounds-hint"></p>
+
+            <div class="grid-actions-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-save-grid-settings">套用網格設定</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-fill-grid-by-cell" title="保留目前設定的單格像素，計算一次適合目前螢幕的欄與列數">依格尺寸填滿此螢幕</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-recommended-grid" title="依目前螢幕大小計算一次推薦格數與單格尺寸">套用推薦格網</button>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <h3>視窗縮放行為（固定版面不重排）</h3>
+            <p class="panel-desc">版面固定後，縮小或拉動瀏覽器視窗只會等比縮放畫布，不會重算網格或將元件往下推。</p>
+            <div class="form-group">
+              <label for="setting-scale-mode">視窗尺寸與畫布不一致時</label>
+              <select id="setting-scale-mode">
+                <option value="shrink">視窗過小時等比縮小，夠大時維持精準像素（推薦）</option>
+                <option value="contain">無論視窗大小皆等比縮放填滿畫面</option>
+              </select>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <h3>多螢幕預設分頁（選用，按需綁定）</h3>
+            <p class="panel-desc">預設不建立螢幕對應表。當你需要不同尺寸或直式／橫式螢幕預設開啟各自的分頁時，再於下方綁定即可。</p>
+            <div class="screen-binding-card">
+              <div class="screen-current-meta">
+                <span class="screen-key-tag" id="screen-current-label">偵測中</span>
+                <span class="perm-status" id="screen-current-status">尚未綁定</span>
+              </div>
+              <div class="grid-actions-row">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-bind-current-screen">將目前分頁設為此螢幕預設頁</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-create-screen-page">為此螢幕建立專屬分頁</button>
+              </div>
+            </div>
+            <div class="screen-binding-list" id="screen-binding-list"></div>
           </section>
         </div>
 

@@ -866,7 +866,7 @@
     const rootCs = global.getComputedStyle(document.documentElement);
     const gap = parseInt(rootCs.getPropertyValue("--grid-gap"), 10) || 8;
     const baseCell = parseInt(rootCs.getPropertyValue("--cell-size"), 10) || 72;
-    const workspace = gridStage.parentElement;
+    const workspace = gridStage.closest(".workspace") || gridStage.parentElement;
     const availW = Math.max(
       320,
       workspace && workspace.clientWidth > 0 ? workspace.clientWidth - 40 : (global.innerWidth || 1280) - 40
